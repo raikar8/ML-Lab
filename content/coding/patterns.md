@@ -352,6 +352,6 @@ class Store:
         return entry
 ```
 
-**Practise:** c60 (in-memory DB), c61 (bank), c62 (snapshot store), c63 (resumable loader), c64 (spreadsheet). Then do
+**Practise:** c60 (in-memory DB), c61 (bank), c62 (snapshot store), c63 (resumable loader), c64 (spreadsheet), c65 (`cd` with symlinks), c66 (crawler), c67 (profiler events), c68 (credit ledger). Then do
 c48, c40 and c54 again with an extra level of your own invention.
 
