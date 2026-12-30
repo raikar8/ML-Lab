@@ -13,6 +13,10 @@ if pre and ":" in pre:
 
 st.title("Build an LLM")
 keys = [k for k in TRACKS if k in all_tracks]
+if not keys:
+    st.error("No Build tracks found: the folder `content/build/` is missing or empty. Download the latest version of "
+             "the repository (it holds transformer.md, ssm.md, inference.md and compression.md).")
+    st.stop()
 if pre_track in keys:
     st.session_state["build-track"] = pre_track
 st.session_state.setdefault("build-track", keys[0])

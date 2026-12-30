@@ -4,10 +4,10 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
-build/
-build-*/
+/build/
+/build-*/
 cpp/build-app/
 capstone/out/
-data/
+/data/
 research_notes/
 reports/
