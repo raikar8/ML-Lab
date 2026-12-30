@@ -12,7 +12,9 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 import torch
+import torch.nn.functional as F
 from plotly.subplots import make_subplots
+from torch import nn
 
 from tiny_tf import DecoderLM, LoopedLM, ModelConfig
 from tiny_tf.analysis import active_param_count, human_bytes, kv_bytes_per_token, kv_cache_bytes, param_count
@@ -607,3 +609,273 @@ def viz_flash():
 VIZ.update({"scan": viz_scan, "discretize": viz_discretize, "s4d": viz_s4d, "selective": viz_selective, "ssd": viz_ssd,
             "delta": viz_delta, "hybrid": viz_hybrid, "roofline": viz_roofline, "paged": viz_paged,
             "batching": viz_batching, "kvquant": viz_kvquant, "speculative": viz_speculative, "flash": viz_flash})
+
+
+# ======================================================================= compression track
+from tiny_tf import compress as _cq  # noqa: E402
+
+
+def viz_formats():
+    xs = torch.logspace(-4, 3, 400)
+    fig = _fig("Relative rounding error across the number line", xaxis_type="log", yaxis_type="log",
+               xaxis_title="|x|", yaxis_title="|cast(x) − x| / |x|", height=360)
+    for f in ("fp16", "bf16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1"):
+        e = _cq.relative_spacing(f, xs).numpy()
+        fig.add_scatter(x=xs.numpy(), y=np.maximum(e, 1e-8), name=f, mode="lines")
+    s = 1.0 / 127
+    fig.add_scatter(x=xs.numpy(), y=np.maximum(np.abs(np.clip(np.round(xs.numpy() / s), -127, 127) * s - xs.numpy())
+                                               / xs.numpy(), 1e-8), name="int8, scale 1/127", mode="lines")
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Floats keep roughly constant relative error over a wide range until they overflow (FP16 above 65504, "
+               "E4M3 above 448). INT8 is precise only near its full range and useless for values far smaller than its "
+               "step. That is why scales and block formats matter.")
+
+
+def viz_quantize():
+    c1, c2 = st.columns(2)
+    bits = c1.select_slider("Bits", [2, 3, 4, 6, 8], 4, key="v-q-bits")
+    torch.manual_seed(0)
+    x = torch.randn(4000)
+    x[:4] = torch.tensor([9.0, -8.0, 7.5, 10.0])                 # a few outliers
+    fig = _fig(f"{bits}-bit grid over the data (min–max vs MSE-calibrated clipping)", height=300)
+    fig.add_histogram(x=x.numpy(), nbinsx=120, name="values", opacity=0.5)
+    for name, clip in (("min–max", None), ("MSE clip", _cq.mse_clip(x, bits))):
+        s, _ = _cq.quant_params(x, bits, True, clip=clip)
+        lv = (torch.arange(*_cq.qrange(bits, True)).float() * s).numpy()
+        fig.add_scatter(x=lv, y=[0] * len(lv), mode="markers", name=f"{name} levels", marker=dict(size=7))
+    c1.plotly_chart(fig, width="stretch")
+    torch.manual_seed(1)
+    w = torch.randn(64, 256) * torch.logspace(-2, 1, 64)[:, None]
+    rows = []
+    for b in (8, 6, 4, 3):
+        rows.append({"bits": b, "per tensor": float((_cq.fake_quant(w, b) - w).pow(2).mean()),
+                     "per channel": float((_cq.fake_quant(w, b, dim=0) - w).pow(2).mean()),
+                     "per group (64)": float((_cq.group_fake_quant(w, b, 64) - w).pow(2).mean())})
+    df = pd.DataFrame(rows)
+    fig = _fig("Weight MSE by granularity (rows with very different ranges)", yaxis_type="log", xaxis_title="bits", height=300)
+    for col in ("per tensor", "per channel", "per group (64)"):
+        fig.add_scatter(x=df.bits, y=df[col], name=col, mode="lines+markers")
+    c2.plotly_chart(fig, width="stretch")
+
+
+def viz_int8():
+    torch.manual_seed(0)
+    X, w = torch.randn(128, 64), torch.randn(32, 64) * 0.1
+    xs, _ = _cq.quant_params(X, 8); ws, _ = _cq.quant_params(w, 8)
+    out = X @ w.T
+    os_, _ = _cq.quant_params(out, 8)
+    y = _cq.int8_linear(_cq.quantize(X, xs, 0), _cq.quantize(w, ws, 0), xs, ws, os_)
+    err = ((y * os_ - out) / os_).flatten().numpy()
+    m0, shift = _cq.quantize_multiplier(float(xs * ws / os_))
+    fig = _fig("Integer-only layer: output error in units of the output step", xaxis_title="error (LSB)")
+    fig.add_histogram(x=err, nbinsx=40)
+    st.plotly_chart(fig, width="stretch")
+    st.caption(f"Real multiplier s_x·s_w/s_y = {float(xs * ws / os_):.6f} is stored as M₀ = {m0} with a right shift of "
+               f"{shift}: integer multiply, rounding shift, saturate. Most outputs are within ±1 step of the float result.")
+
+
+@st.cache_data(show_spinner="Training with and without fake quantisation…")
+def _qat_curves():
+    torch.manual_seed(0)
+    X = torch.randn(512, 16); y = torch.sin(X @ torch.randn(16, 1))
+    out = {}
+    for name in ("float, then 3-bit PTQ", "3-bit QAT"):
+        torch.manual_seed(1)
+        if name.startswith("float"):
+            net = nn.Sequential(nn.Linear(16, 32), nn.ReLU(), nn.Linear(32, 1))
+        else:
+            net = nn.Sequential(_cq.QATLinear(16, 32, w_bits=3), nn.ReLU(), _cq.QATLinear(32, 1, w_bits=3))
+        opt = torch.optim.Adam(net.parameters(), 1e-2)
+        for _ in range(400):
+            loss = F.mse_loss(net(X), y); opt.zero_grad(); loss.backward(); opt.step()
+        if name.startswith("float"):
+            with torch.no_grad():
+                for layer in (net[0], net[2]):
+                    layer.weight.copy_(_cq.fake_quant(layer.weight, 3, dim=0))
+        with torch.no_grad():
+            out[name] = float(F.mse_loss(net(X), y))
+    return out
+
+
+def viz_qat():
+    res = _qat_curves()
+    fig = _fig("Final loss with 3-bit weights")
+    fig.add_bar(x=list(res), y=list(res.values()), text=[f"{v:.3f}" for v in res.values()], textposition="outside")
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Training through the quantiser (with the straight-through estimator) lets the weights settle where the "
+               "3-bit grid can represent them; rounding a float-trained model afterwards loses more.")
+
+
+def viz_llmptq():
+    torch.manual_seed(0)
+    X = torch.randn(256, 64); X[:, [3, 17]] *= 40
+    w = torch.randn(32, 64)
+    xs, ws, s = _cq.smoothquant(X, w, 0.5)
+    H = _cq.hadamard(64)
+    c1, c2 = st.columns(2)
+    fig = _fig("Per-channel max |activation|", xaxis_title="input channel", height=300)
+    fig.add_scatter(y=X.abs().amax(0).numpy(), name="original (outlier channels)")
+    fig.add_scatter(y=xs.abs().amax(0).numpy(), name="after SmoothQuant (α=0.5)")
+    fig.add_scatter(y=(X @ H).abs().amax(0).numpy(), name="after Hadamard rotation")
+    c1.plotly_chart(fig, width="stretch")
+    Xc = torch.randn(256, 64) @ torch.randn(64, 64) * 0.3
+    ref = Xc @ w.T
+    rows = []
+    for b in (8, 4, 3):
+        rows.append({"bits": b, "round-to-nearest": float((Xc @ _cq.fake_quant(w, b, dim=0).T - ref).pow(2).mean()),
+                     "GPTQ": float((Xc @ _cq.gptq(w, Xc, b).T - ref).pow(2).mean())})
+    df = pd.DataFrame(rows)
+    fig = _fig("Layer output error: GPTQ vs rounding", yaxis_type="log", xaxis_title="weight bits", height=300)
+    fig.add_bar(x=df.bits.astype(str), y=df["round-to-nearest"], name="round-to-nearest")
+    fig.add_bar(x=df.bits.astype(str), y=df["GPTQ"], name="GPTQ")
+    c2.plotly_chart(fig, width="stretch")
+
+
+def viz_blockfp():
+    torch.manual_seed(0)
+    w = torch.randn(64, 256) * (1 + 3 * torch.rand(64, 1))
+    rows = [{"format": "INT4 per-group(32)", "bits/value": 4 + 16 / 32, "MSE": float((_cq.group_fake_quant(w, 4, 32) - w).pow(2).mean())},
+            {"format": "MXFP4 (32, E8M0)", "bits/value": 4 + 8 / 32, "MSE": float((_cq.mx_quantize(w) - w).pow(2).mean())},
+            {"format": "NVFP4 (16, E4M3 + fp32)", "bits/value": 4 + 8 / 16, "MSE": float((_cq.nvfp4_quantize(w) - w).pow(2).mean())},
+            {"format": "FP8 E4M3 (no scale)", "bits/value": 8.0, "MSE": float((_cq.cast(w, "fp8_e4m3") - w).pow(2).mean())}]
+    df = pd.DataFrame(rows)
+    fig = _fig("Error vs storage cost on the same weights", xaxis_title="bits per value", yaxis_type="log")
+    fig.add_scatter(x=df["bits/value"], y=df.MSE, text=df.format, mode="markers+text", textposition="top center",
+                    marker=dict(size=12))
+    st.plotly_chart(fig, width="stretch")
+    st.dataframe(df, hide_index=True)
+
+
+def viz_pruning():
+    torch.manual_seed(0)
+    X = torch.randn(512, 128); X[:, :4] *= 20
+    w = torch.randn(64, 128)
+    ref = X @ w.T
+    sp = [0.1, 0.3, 0.5, 0.7, 0.9]
+    fig = _fig("Layer output error vs sparsity (no retraining)", xaxis_title="sparsity", yaxis_type="log")
+    fig.add_scatter(x=sp, y=[float((X @ (w * _cq.magnitude_mask(w, s)).T - ref).pow(2).mean()) for s in sp], name="magnitude")
+    fig.add_scatter(x=sp, y=[float((X @ (w * _cq.wanda_mask(w, X, s)).T - ref).pow(2).mean()) for s in sp], name="Wanda")
+    fig.add_scatter(x=[0.5], y=[float((X @ (w * _cq.two_four_mask(w)).T - ref).pow(2).mean())], name="2:4 (magnitude)",
+                    mode="markers", marker=dict(size=12))
+    st.plotly_chart(fig, width="stretch")
+    m = _cq.two_four_mask(torch.randn(8, 16))
+    st.plotly_chart(_heat(m.int().numpy(), "A 2:4 mask: two survivors in every group of four"), width="stretch")
+
+
+def viz_distill():
+    z = torch.tensor([4.0, 2.5, 1.0, 0.2, -1.0])
+    fig = _fig("Teacher probabilities at different temperatures")
+    for T in (1, 2, 4, 8):
+        fig.add_bar(y=torch.softmax(z / T, 0).numpy(), name=f"T = {T}")
+    fig.update_layout(barmode="group")
+    st.plotly_chart(fig, width="stretch")
+    st.caption("At T = 1 the teacher is nearly one-hot; higher T reveals how it ranks the wrong classes, the 'dark "
+               "knowledge' the student learns from.")
+
+
+def viz_lowrank():
+    torch.manual_seed(0)
+    rand = torch.randn(128, 128)
+    lowr = torch.randn(128, 8) @ torch.randn(8, 128) + 0.1 * torch.randn(128, 128)
+    fig = _fig("Singular values", yaxis_type="log", xaxis_title="index")
+    fig.add_scatter(y=torch.linalg.svdvals(rand).numpy(), name="random matrix")
+    fig.add_scatter(y=torch.linalg.svdvals(lowr).numpy(), name="rank-8 + noise (like a fine-tuning update)")
+    st.plotly_chart(fig, width="stretch")
+    st.caption("A low-rank-plus-noise matrix has a sharp knee, so a rank-8 factorisation keeps almost all of it. Random "
+               "(and most pretrained) weights decay slowly, so truncating them loses information.")
+
+
+def viz_lora():
+    d = st.select_slider("Layer size (d × d)", [1024, 2048, 4096, 8192], 4096, key="v-lora-d")
+    ranks = [1, 4, 8, 16, 64, 256]
+    full = d * d
+    fig = _fig(f"Trainable parameters for one {d}×{d} projection", xaxis_type="log", yaxis_type="log",
+               xaxis_title="LoRA rank r")
+    fig.add_scatter(x=ranks, y=[r * 2 * d for r in ranks], name="LoRA r·(in+out)", mode="lines+markers")
+    fig.add_scatter(x=ranks, y=[full] * len(ranks), name="full fine-tuning", line=dict(dash="dot"))
+    st.plotly_chart(fig, width="stretch")
+    torch.manual_seed(0)
+    target = torch.randn(64, 4) @ torch.randn(4, 64) * 0.1                 # a rank-4 "ideal" update
+    base = nn.Linear(64, 64)
+    X = torch.randn(512, 64)
+    Y = base(X).detach() + X @ target.T
+    rows = []
+    for r in (1, 2, 4, 8):
+        torch.manual_seed(1)
+        lora = _cq.LoRALinear(nn.Linear(64, 64), r=r, alpha=r)
+        lora.base.load_state_dict(base.state_dict())
+        opt = torch.optim.Adam([lora.A, lora.B], 1e-2)
+        for _ in range(300):
+            loss = F.mse_loss(lora(X), Y); opt.zero_grad(); loss.backward(); opt.step()
+        rows.append({"rank": r, "trainable": r * 128, "final MSE": float(loss)})
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    st.caption("When the needed update has rank 4, LoRA with r ≥ 4 fits it almost exactly; smaller ranks can't.")
+
+
+def viz_qlora():
+    c1, c2 = st.columns(2)
+    xs = np.linspace(-1.1, 1.1, 300)
+    fig = _fig("NF4 levels sit at normal quantiles; INT4 levels are uniform", height=300)
+    fig.add_scatter(x=xs, y=np.exp(-xs ** 2 / (2 * 0.35 ** 2)), name="weight density (≈ normal)", line=dict(color="gray"))
+    fig.add_scatter(x=_cq.NF4.numpy(), y=[0.05] * 16, mode="markers", name="NF4", marker=dict(size=9))
+    fig.add_scatter(x=np.arange(-7, 8) / 7, y=[-0.05] * 15, mode="markers", name="INT4 (symmetric)", marker=dict(size=9))
+    c1.plotly_chart(fig, width="stretch")
+    torch.manual_seed(0)
+    w = torch.randn(256 * 64) * 0.02
+    codes, am = _cq.nf4_quantize(w, 64)
+    nf4 = float((_cq.nf4_dequantize(codes, am, w.shape) - w).pow(2).mean())
+    int4 = float((_cq.group_fake_quant(w.reshape(1, -1), 4, 64).reshape(-1) - w).pow(2).mean())
+    q, s, mean, n = _cq.double_quantize(am)
+    rows = [{"scheme": "INT4 absmax, block 64", "MSE": int4, "scale bits / weight": 32 / 64},
+            {"scheme": "NF4, block 64", "MSE": nf4, "scale bits / weight": 32 / 64},
+            {"scheme": "NF4 + double quant", "MSE": nf4, "scale bits / weight": 8 / 64 + 32 / (64 * 256)}]
+    c2.dataframe(pd.DataFrame(rows), hide_index=True)
+    c2.caption("Same 4 bits per weight: NF4 matches the bell-shaped weights better than a uniform grid, and double "
+               "quantisation cuts the scale overhead from 0.5 to about 0.127 bits per weight.")
+
+
+@st.cache_data(show_spinner="Compressing a trained tiny model several ways…")
+def _scoreboard():
+    torch.manual_seed(0)
+    m = trained_tiny()
+    data = torch.tensor(list(TEXT))
+    x = torch.stack([data[i:i + 64] for i in range(0, 400, 40)]); y = torch.stack([data[i + 1:i + 65] for i in range(0, 400, 40)])
+    import copy
+    rows = []
+
+    def evaluate(model, name, bits_per_weight):
+        with torch.no_grad():
+            loss = float(F.cross_entropy(model(x).reshape(-1, 256), y.reshape(-1)))
+        rows.append({"method": name, "≈ bits / weight": bits_per_weight, "val loss": loss})
+
+    evaluate(m, "fp32 (trained)", 32)
+    for name, bits, fn in [("int8 per-channel", 8, lambda w: _cq.fake_quant(w, 8, dim=0)),
+                           ("int4 per-group(32)", 4.5, lambda w: _cq.group_fake_quant(w, 4, 32)),
+                           ("NF4 block 64", 4.5, lambda w: _cq.nf4_dequantize(*_cq.nf4_quantize(w, 64), w.shape)),
+                           ("3-bit per-channel", 3, lambda w: _cq.fake_quant(w, 3, dim=0)),
+                           ("2:4 sparse (fp32)", 16, lambda w: w * _cq.two_four_mask(w)),
+                           ("70% magnitude pruning", 9.6, lambda w: w * _cq.magnitude_mask(w, 0.7))]:
+        mm = copy.deepcopy(m)
+        with torch.no_grad():
+            for mod in mm.modules():
+                if isinstance(mod, nn.Linear) and mod.weight.shape[1] % 64 == 0 and mod.weight is not mm.embed.weight:
+                    mod.weight.copy_(fn(mod.weight))
+        evaluate(mm, name, bits)
+    return pd.DataFrame(rows)
+
+
+def viz_compression_scoreboard():
+    df = _scoreboard()
+    fig = _fig("Size vs quality on one trained tiny model (no fine-tuning after compression)",
+               xaxis_title="≈ bits per weight", yaxis_title="validation loss")
+    fig.add_scatter(x=df["≈ bits / weight"], y=df["val loss"], text=df.method, mode="markers+text",
+                    textposition="top center", marker=dict(size=11))
+    st.plotly_chart(fig, width="stretch")
+    st.dataframe(df.round(3), hide_index=True)
+    st.caption("Linear layers only (embeddings stay in fp32). Real deployments fine-tune after pruning or use QAT, which "
+               "recovers most of the loss of the aggressive settings.")
+
+
+VIZ.update({"formats": viz_formats, "quantize": viz_quantize, "int8": viz_int8, "qat": viz_qat, "llmptq": viz_llmptq,
+            "blockfp": viz_blockfp, "pruning": viz_pruning, "distill": viz_distill, "lowrank": viz_lowrank,
+            "lora": viz_lora, "qlora": viz_qlora, "compression_scoreboard": viz_compression_scoreboard})
