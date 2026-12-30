@@ -320,3 +320,38 @@ correct gradients (do a numerical check); and complexity in terms of n, d, k and
 
 **Pitfalls:** broadcasting silently doing the wrong thing (assert shapes); in-place ops breaking autograd; forgetting
 `model.eval()` / `torch.no_grad()`; division by zero in metrics (empty classes); ties in ranking metrics.
+
+## Practical build (multi-level)
+
+**Signals:** "implement a class with these methods"; the problem statement says *level 1 of 4*, or the interviewer
+says "now let's add…" every 15 minutes. In 2025–26 this became the main coding format at frontier labs (Anthropic's
+90-minute CodeSignal assessment with four unlocking levels; OpenAI's 60-minute "grows in parts" rounds; Microsoft AI's
+small ML-infra builds) and it appears in Meta's AI-assisted round too.
+
+**What is graded:** finishing *all* levels; code whose structure survives the next level without a rewrite; your own
+tests; clean names; no hints needed. Speed matters less than not having to throw code away.
+
+**How to work:**
+
+1. Read every level you can see. Ask what later levels might add (TTL? history? concurrency?).
+2. Pick one record type and one store. Put each rule (e.g. "is this field alive at time ts?") in **one** method that
+   every other method calls. Level 3 is then a small change, not a rewrite.
+3. Keep timestamps explicit and keep an append-only history where "as of time t" questions are plausible.
+4. After each level, run the tests, then refactor for 1–2 minutes before moving on.
+5. Talk about complexity and what you'd change for scale or threads, but only after the level passes.
+
+```python
+class Store:
+    def __init__(self):
+        self.records = {}                  # key -> {field: (value, expires_at)}
+
+    def alive(self, ts, key, field):       # the single place that knows the rule
+        entry = self.records.get(key, {}).get(field)
+        if entry is None or (entry[1] is not None and ts >= entry[1]):
+            return None
+        return entry
+```
+
+**Practise:** c60 (in-memory DB), c61 (bank), c62 (snapshot store), c63 (resumable loader), c64 (spreadsheet). Then do
+c48, c40 and c54 again with an extra level of your own invention.
+

@@ -34,7 +34,7 @@ from .content import EX_DIR, ROOT, SOL_DIR, TEST_DIR
 PATTERNS = [
     "Arrays & hashing", "Two pointers", "Sliding window", "Stack", "Binary search", "Linked list", "Trees",
     "Trie", "Heap / priority queue", "Intervals", "Graphs", "Backtracking", "Dynamic programming", "Greedy",
-    "Bit manipulation & math", "Matrix", "Design", "Randomised", "ML from scratch",
+    "Bit manipulation & math", "Matrix", "Design", "Randomised", "ML from scratch", "Practical build (multi-level)",
 ]
 LEVELS = ["easy", "medium", "hard"]
 FREQ = ["very high", "high", "medium"]
