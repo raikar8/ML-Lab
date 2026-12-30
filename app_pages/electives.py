@@ -16,6 +16,8 @@ BLURB = {
           "SOLID and design patterns, testing and code quality.",
     "E3": "LangChain & LangGraph: the agent loop by hand, LangChain 1.x and create_agent, LangGraph state graphs, "
           "persistence, human-in-the-loop, multi-agent, testing and evals.",
+    "E4": "Behavioural, values, safety and research rounds: a STAR story bank mapped to published frameworks, AI-lab "
+          "values rounds, safety and alignment theory, paper defence, and the audio/automotive domain deep dive.",
 }
 
 st.title("Week 0 & electives")

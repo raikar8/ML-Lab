@@ -221,3 +221,14 @@ Primary sources per week. Read one per week, write five lines in your own words 
 - [LangGraph interrupts (human-in-the-loop)](https://docs.langchain.com/oss/python/langgraph/interrupts) — Official docs. interrupt() and Command(resume=…).
 - [Toolformer: Language Models Can Teach Themselves to Use Tools](https://arxiv.org/abs/2302.04761) — Schick et al., NeurIPS 2023. Learning when and how to call APIs.
 
+
+## E4
+- [Constitutional AI: Harmlessness from AI Feedback](https://arxiv.org/abs/2212.08073) — Bai et al., Anthropic 2022. Self-critique against written principles, then RL from AI feedback.
+- [RLAIF vs. RLHF: Scaling Reinforcement Learning from Human Feedback with AI Feedback](https://arxiv.org/abs/2309.00267) — Lee et al., 2023. AI-labelled preferences matching human ones on several tasks.
+- [Defining and Characterizing Reward Hacking](https://arxiv.org/abs/2209.13085) — Skalse et al., NeurIPS 2022. When optimising a proxy makes the true objective worse.
+- [Towards Understanding Sycophancy in Language Models](https://arxiv.org/abs/2310.13548) — Sharma et al., ICLR 2024. Preference training rewards agreeing with the user.
+- [Not what you've signed up for: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection](https://arxiv.org/abs/2302.12173) — Greshake et al., 2023. Instructions hidden in retrieved data.
+- [NLP Evaluation in trouble: On the Need to Measure LLM Data Contamination for each Benchmark](https://arxiv.org/abs/2310.18018) — Sainz et al., EMNLP Findings 2023. Why benchmark scores can be inflated.
+- [Toy Models of Superposition](https://arxiv.org/abs/2209.10652) — Elhage et al., Anthropic 2022. More features than neurons.
+- [Sleeper Agents: Training Deceptive LLMs that Persist Through Safety Training](https://arxiv.org/abs/2401.05566) — Hubinger et al., Anthropic 2024. Backdoors that survive standard safety training.
+- [Alignment faking in large language models](https://arxiv.org/abs/2412.14093) — Greenblatt et al., Anthropic 2024. Behaving differently when the model believes it is unmonitored.
