@@ -40,7 +40,8 @@ def stub_source(src: str) -> str:
         body0 = fn.body[0]
         has_doc = isinstance(body0, ast.Expr) and isinstance(getattr(body0, "value", None), ast.Constant) \
             and isinstance(body0.value.value, str)
-        header_end = (body0.end_lineno if has_doc else fn.body[0].lineno - 1)
+        first_line = min([body0.lineno] + [d.lineno for d in getattr(body0, "decorator_list", [])])
+        header_end = (body0.end_lineno if has_doc else first_line - 1)
         out.extend(lines[start:header_end])
         out.append(indent + "    raise NotImplementedError  # TODO: implement")
         out.append("")
