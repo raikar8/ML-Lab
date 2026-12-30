@@ -184,6 +184,8 @@ def guide() -> dict[str, str]:
 # ---- the ML coding questions interviewers ask most --------------------------------
 # (exercise key, how often it comes up, what the interviewer is checking, target minutes, which roles)
 ML_MOST_ASKED: list[tuple[str, str, str, int, str]] = [
+    ("w27_gpt_bug_hunt", "very high", "Write your own checks first (causality, SDPA equivalence, cache = full pass); "
+     "find planted bugs in attention, positions, loss shift and the KV cache. Reported for OpenAI's 2026 ML screen.", 45, "LLM"),
     ("w10_mha", "very high", "Shapes stated up front, 1/√d scaling, masking with −inf *before* softmax, "
      "head split/merge with view/transpose, causal + padding masks combined.", 25, "all"),
     ("w02_softmax_xent", "very high", "Subtract the max, log-sum-exp, gradient = p − y, no NaNs on large logits.", 15, "all"),
@@ -197,6 +199,10 @@ ML_MOST_ASKED: list[tuple[str, str, str, int, str]] = [
     ("w07_nms", "very high", "IoU with zero-area boxes, sort by score, suppress by threshold, vectorised IoU.", 20, "vision"),
     ("w03_knn", "very high", "Distances via ‖a‖² + ‖b‖² − 2ab without loops, argpartition, tie-breaking.", 15, "all"),
     ("w01_lru_cache", "very high", "Dict + doubly linked list with sentinels, O(1) get/put, eviction order.", 25, "all"),
+    ("w06_norm_backward", "high", "Backprop through mean and variance by hand; dx rows sum to zero; a central-difference gradcheck.", 35, "all"),
+    ("w14_stop_sequences", "high", "Hold back only the longest suffix that is a prefix of a stop string; never leak part of a stop; O(chunk) work.", 25, "LLM"),
+    ("w17_sample_packing", "high", "First-fit decreasing, positions restarting per example, block-diagonal causal mask, labels −100 on prompts.", 35, "LLM"),
+    ("w02_streaming_entropy", "medium", "Running max with rescaled sums (online log-sum-exp); −inf logits; O(1) memory.", 25, "LLM"),
     ("c57_dropout", "high", "Inverted scaling 1/(1−p), mask reused in backward, eval is the identity.", 15, "all"),
     ("c56_stratified_kfold", "high", "Per-class round-robin, no leakage between folds, reproducible seeds; group/time splits as follow-ups.", 25, "all"),
     ("c55_naive_bayes", "high", "Log space, Laplace smoothing, OOV handling, normalised posteriors.", 30, "all"),
