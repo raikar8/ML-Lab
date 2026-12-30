@@ -879,3 +879,7 @@ def viz_compression_scoreboard():
 VIZ.update({"formats": viz_formats, "quantize": viz_quantize, "int8": viz_int8, "qat": viz_qat, "llmptq": viz_llmptq,
             "blockfp": viz_blockfp, "pruning": viz_pruning, "distill": viz_distill, "lowrank": viz_lowrank,
             "lora": viz_lora, "qlora": viz_qlora, "compression_scoreboard": viz_compression_scoreboard})
+
+from .train_viz import TRAIN_VIZ  # noqa: E402  (the "Train a small LLM" track)
+
+VIZ.update(TRAIN_VIZ)

@@ -3,7 +3,8 @@ import streamlit as st
 from mlprep import build, content, notes
 from mlprep.ui import go_exercise, md, notes_panel
 
-TRACKS = {"transformer": "Transformer → 2026 architectures", "ssm": "State space models → Mamba → hybrids",
+TRACKS = {"transformer": "Transformer → 2026 architectures", "training": "Train a small LLM",
+          "ssm": "State space models → Mamba → hybrids",
           "inference": "Inference engineering", "compression": "Compression & efficient fine-tuning"}
 all_tracks = build.tracks()
 pre = st.session_state.pop("build_step", None)            # "S03" or "ssm:S03"

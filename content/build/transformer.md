@@ -183,6 +183,10 @@ training "doesn't work".
 **top-k** keeps the k most likely tokens; **top-p (nucleus)** keeps the smallest set whose probability reaches p
 (Holtzman et al. 2019). `sample()` applies them in that order. A useful check: top-k = 1 must equal greedy.
 
+**Train it properly.** This step trains for a few seconds to show the loss falling. The **Train a small LLM**
+track does it the way pre-training teams do at small scale: data and batches, initialisation checks, AdamW with warmup
+and cosine, a resumable loop, evaluation, fair comparisons of the variants you build below, scaling and debugging.
+
 **Interview angle.** "Write a GPT forward pass and a generate loop" is one of the most reported ML coding
 questions. Know the shapes: idx (B, T) → embeddings (B, T, d) → logits (B, T, V), and the loss uses logits[:, :-1]
 against idx[:, 1:].

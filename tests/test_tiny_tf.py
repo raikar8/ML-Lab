@@ -399,3 +399,37 @@ def test_lora_qlora_dora():
     base2 = nn.Linear(32, 16)
     dora = cq.DoRALinear(base2, r=4)
     assert torch.allclose(dora(x), base2(x), atol=1e-5)
+
+
+# ---- tiny_tf.train: the "Train a small LLM" track's library ------------------------------------------------------
+def test_train_library_resume_is_exact_and_cli_runs(tmp_path):
+    from tiny_tf import train as T
+    data = torch.tensor(list(b"the quick brown fox jumps over the lazy dog. " * 60))
+    tr_d, va_d = T.split(data)
+
+    def run(stop=None):
+        torch.manual_seed(0)
+        model = T.init_gpt2(DecoderLM(ModelConfig(d_model=32, n_layers=1, n_heads=2)), 1)
+        tr = T.Trainer(model, tr_d, va_d, T.TrainConfig(steps=12, batch=4, seq=16, warmup=3, eval_every=6, accum=2),
+                       device="cpu")
+        if stop:
+            tr.fit(stop)
+            state = tr.state_dict()
+            torch.manual_seed(5)
+            tr = T.Trainer(DecoderLM(ModelConfig(d_model=32, n_layers=1, n_heads=2)), tr_d, va_d, tr.cfg, device="cpu")
+            tr.load_state_dict(state)
+        return tr.fit().train_loss
+
+    assert run() == run(stop=5)
+    assert math.isclose(T.lr_at(0, 1.0, 4, 10), 0.25) and T.lr_at(99, 1.0, 4, 10, 0.1) == 0.1
+    assert math.isclose(T.expected_init_loss(256), math.log(256))
+    n, d = T.chinchilla_optimal(1.2e21)
+    assert math.isclose(6 * n * d, 1.2e21) and math.isclose(d, 20 * n)
+    f = tmp_path / "corpus.txt"
+    f.write_text("hello world, this is a tiny corpus. " * 200, encoding="utf-8")
+    T.main(["--data", str(f), "--steps", "4", "--batch", "2", "--seq", "16", "--d", "32", "--layers", "1",
+            "--heads", "2", "--warmup", "1", "--out", str(tmp_path / "ck.pt"), "--sample", "hi"])
+    assert (tmp_path / "ck.pt").exists()
+    T.main(["--data", str(f), "--steps", "6", "--batch", "2", "--seq", "16", "--d", "32", "--layers", "1",
+            "--heads", "2", "--warmup", "1", "--out", str(tmp_path / "ck.pt"), "--sample", "hi"])   # resumes 4 → 6
+    assert torch.load(tmp_path / "ck.pt", weights_only=False)["step"] == 6
