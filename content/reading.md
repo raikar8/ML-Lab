@@ -213,3 +213,11 @@ Primary sources per week. Read one per week, write five lines in your own words 
 - [PEP 544 — Protocols: Structural subtyping (static duck typing)](https://peps.python.org/pep-0544/) — Levkivskyi, Lehtosalo & Langa, 2017. Protocols vs ABCs.
 - [Protocols and structural subtyping](https://typing.python.org/en/latest/reference/protocols.html) — Python typing documentation. Practical guide to `Protocol` and `runtime_checkable`.
 - [Architecture Patterns with Python](https://www.oreilly.com/library/view/architecture-patterns-with/9781492052197/) — Percival & Gregory, O'Reilly 2020. Dependency inversion, testable layering and design patterns in real Python services.
+
+## E3
+- [LangChain and LangGraph Agent Frameworks Reach v1.0 Milestones](https://blog.langchain.com/langchain-langgraph-1dot0) — LangChain team, Oct 2025. create_agent, middleware, standard content blocks, LangGraph as the runtime.
+- [LangChain v1 release notes](https://docs.langchain.com/oss/python/releases/langchain-v1) — Official docs. create_agent replacing create_react_agent; middleware; structured output.
+- [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api) — Official docs. State, reducers, nodes, edges, super-steps, checkpoints at super-step boundaries.
+- [LangGraph interrupts (human-in-the-loop)](https://docs.langchain.com/oss/python/langgraph/interrupts) — Official docs. interrupt() and Command(resume=…).
+- [Toolformer: Language Models Can Teach Themselves to Use Tools](https://arxiv.org/abs/2302.04761) — Schick et al., NeurIPS 2023. Learning when and how to call APIs.
+

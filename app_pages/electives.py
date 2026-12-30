@@ -14,6 +14,8 @@ BLURB = {
     "E1": "Recommender systems: matrix factorisation, two-tower retrieval, ranking and evaluation.",
     "E2": "Python internals, OOP & software engineering: the GIL and concurrency, the object model, OOP done well, "
           "SOLID and design patterns, testing and code quality.",
+    "E3": "LangChain & LangGraph: the agent loop by hand, LangChain 1.x and create_agent, LangGraph state graphs, "
+          "persistence, human-in-the-loop, multi-agent, testing and evals.",
 }
 
 st.title("Week 0 & electives")
