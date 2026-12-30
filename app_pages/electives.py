@@ -28,10 +28,11 @@ for c, k in zip(cols, keys):
     with c.container(border=True):
         st.markdown(f"**{k} · {opt[k].title.replace('Elective — ', '')}**")
         st.caption(BLURB.get(k, opt[k].goal[:140]))
-if pre not in keys:
-    pre = "E2" if "E2" in keys else keys[0]
-key = st.segmented_control("Section", keys, default=pre, key=f"elective-pick-{pre}",
-                           format_func=lambda k: f"{k} · {opt[k].title.replace('Elective — ', '')}") or pre
+if pre in keys:
+    st.session_state["elective-pick"] = pre
+st.session_state.setdefault("elective-pick", "E2" if "E2" in keys else keys[0])
+key = st.segmented_control("Section", keys, key="elective-pick",
+                           format_func=lambda k: f"{k} · {opt[k].title.replace('Elective — ', '')}") or keys[0]
 w = opt[key]
 st.divider()
 st.header(w.title)

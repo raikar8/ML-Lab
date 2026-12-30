@@ -28,10 +28,11 @@ with st.expander("How to practise", icon=":material/lightbulb:"):
         "what's still wrong.\n"
         "* After each lesson, write **My notes** in your own words and rate your confidence. Low-confidence lessons "
         "are worth a second pass a few days later.")
-if pre not in keys:
-    pre = keys[0]
-key = st.segmented_control("Module", keys, default=pre, key=f"py-module-{pre}",
-                           format_func=lambda k: f"{k} · {course[k].title.split('—')[-1].strip()}") or pre
+if pre in keys:                                   # arriving from a link: select that module (and day)
+    st.session_state["py-module"] = pre
+st.session_state.setdefault("py-module", keys[0])
+key = st.segmented_control("Module", keys, key="py-module",
+                           format_func=lambda k: f"{k} · {course[k].title.split('—')[-1].strip()}") or keys[0]
 w = course[key]
 st.divider()
 st.header(w.title)

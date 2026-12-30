@@ -20,10 +20,14 @@ def render_section(key: int | str, w: content.Week, default_day: int | None = No
         options.append("Reading")
     done = {n.lesson for n in notes.all_notes()}
     marks = {f"D{s.day} · {s.title}": notes.lesson_id(key, s.day) in done for s in w.days}
-    idx = default_day - 1 if default_day and default_day <= len(w.days) else 0
+    sec_key = f"sec-{label}"
+    if default_day and default_day <= len(w.days):            # arriving from a link: open that day
+        st.session_state[sec_key] = options[default_day - 1]
+    if st.session_state.get(sec_key) not in options:
+        st.session_state[sec_key] = options[0]
     section = st.segmented_control(
-        "Section", options, default=options[idx], key=f"sec-{label}-{idx}", label_visibility="collapsed",
-        format_func=lambda o: f"{o} ✎" if marks.get(o) else o) or options[idx]
+        "Section", options, key=sec_key, label_visibility="collapsed",
+        format_func=lambda o: f"{o} ✎" if marks.get(o) else o) or options[0]
     st.caption("✎ = you've written notes for that lesson.")
 
     if section == "Mini-project":

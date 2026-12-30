@@ -175,7 +175,92 @@ def grpo():
                "rarely become even rarer, so at large k the base model covers more.")
 
 
-VIZ = {("R1", 1): bandits, ("R1", 3): dp, ("R1", 5): cliff, ("R2", 3): overestimation, ("R3", 2): gae, ("R3", 3): ppo,
+N_CELLS, ALPHA, GAMMA, EPS = 5, 0.5, 0.9, 0.2
+
+
+def _corridor_state():
+    ss = st.session_state
+    if "corridor" not in ss:
+        ss.corridor = {"Q": np.zeros((N_CELLS, 2)), "s": 0, "episode": 1, "steps": 0, "log": [],
+                       "rng": np.random.default_rng(0)}
+    return ss.corridor
+
+
+def _corridor_step(c, explain: bool):
+    Q, s, rng = c["Q"], c["s"], c["rng"]
+    if rng.random() < EPS or Q[s, 0] == Q[s, 1]:
+        a, how = int(rng.integers(2)), "random (exploring, or a tie)"
+    else:
+        a, how = int(np.argmax(Q[s])), "greedy (best known)"
+    s2 = max(0, s - 1) if a == 0 else min(N_CELLS - 1, s + 1)
+    done = s2 == N_CELLS - 1
+    r = 1.0 if done else 0.0
+    future = 0.0 if done else GAMMA * Q[s2].max()
+    old = Q[s, a]
+    Q[s, a] = old + ALPHA * (r + future - old)
+    if explain:
+        c["log"].insert(0, f"Episode {c['episode']}: in cell {s} took **{'left' if a == 0 else 'right'}** ({how}) → cell {s2}, "
+                           f"reward {r:g}. Target = r + γ·max Q(cell {s2}) = {r:g} + {future:.3f} = {r + future:.3f}. "
+                           f"Q({s}, {'left' if a == 0 else 'right'}) = {old:.3f} + 0.5·({r + future:.3f} − {old:.3f}) = "
+                           f"**{Q[s, a]:.3f}**" + (" · goal reached, new episode" if done else ""))
+        c["log"] = c["log"][:8]
+    c["steps"] += 1
+    if done:
+        c["s"], c["episode"] = 0, c["episode"] + 1
+    else:
+        c["s"] = s2
+
+
+def corridor():
+    c = _corridor_state()
+    b1, b2, b3 = st.columns(3)
+    if b1.button("Step", icon=":material/play_arrow:", key="rl0-step", type="primary"):
+        _corridor_step(c, True)
+    if b2.button("Run 20 episodes", icon=":material/fast_forward:", key="rl0-run"):
+        target = c["episode"] + 20
+        while c["episode"] < target and c["steps"] < 100000:
+            _corridor_step(c, False)
+        c["log"].insert(0, f"Fast-forwarded to episode {c['episode']}.")
+    if b3.button("Reset", icon=":material/restart_alt:", key="rl0-reset"):
+        del st.session_state["corridor"]
+        c = _corridor_state()
+    Q = c["Q"]
+    arrows = ["·" if i == N_CELLS - 1 else ("→" if Q[i, 1] > Q[i, 0] else "←" if Q[i, 0] > Q[i, 1] else "?")
+              for i in range(N_CELLS)]
+    text = [[f"{'🤖 ' if i == c['s'] else ''}{'GOAL' if i == N_CELLS - 1 else arrows[i]}<br>L {Q[i, 0]:.2f} · R {Q[i, 1]:.2f}"
+             for i in range(N_CELLS)]]
+    f = go.Figure(go.Heatmap(z=[Q.max(1)], text=text, texttemplate="%{text}", colorscale="Blues", zmin=0, zmax=1,
+                             showscale=False, x=[f"cell {i}" for i in range(N_CELLS)]))
+    f.update_layout(title=f"Q-table (episode {c['episode']}, {c['steps']} steps so far)", height=200,
+                    margin=dict(l=10, r=10, t=40, b=10), yaxis_visible=False)
+    st.plotly_chart(f, width="stretch")
+    for line in c["log"]:
+        st.markdown("• " + line)
+    st.caption("α = 0.5, γ = 0.9, ε = 0.2. The arrows show the greedy policy (the best action the agent currently "
+               "knows); the values converge to 0.729, 0.81, 0.9 and 1.0 for 'right' in cells 0–3.")
+
+
+def lms_vs_td():
+    rng = np.random.default_rng(0)
+    true_w, w, est = 0.8, 0.0, 0.0
+    lms, td = [], []
+    for t in range(200):
+        x = rng.normal()
+        d = true_w * x + 0.1 * rng.normal()
+        w += 0.05 * (d - w * x) * x                       # LMS: step × error × input
+        lms.append(w)
+        r = 1.0 + 0.3 * rng.normal()                      # TD on a 1-state loop: V = r + γV → true V = 1/(1−0.5) = 2
+        est += 0.05 * (r + 0.5 * est - est)
+        td.append(est)
+    f = _fig("Same update shape: estimate += step × error", xaxis_title="update")
+    f.add_scatter(y=lms, name="LMS filter weight (true 0.8)")
+    f.add_scatter(y=td, name="TD value estimate (true 2.0)")
+    st.plotly_chart(f, width="stretch")
+    st.caption("Both converge by repeatedly correcting a prediction error. TD's target contains its own estimate "
+               "(bootstrapping), which is why it moves more slowly at first and why RL needs care with stability.")
+
+
+VIZ = {("R0", 2): corridor, ("R0", 3): lms_vs_td, ("R1", 1): bandits, ("R1", 3): dp, ("R1", 5): cliff, ("R2", 3): overestimation, ("R3", 2): gae, ("R3", 3): ppo,
        ("R4", 3): dpo, ("R4", 4): grpo}
 
 

@@ -13,8 +13,10 @@ if pre and ":" in pre:
 
 st.title("Build an LLM")
 keys = [k for k in TRACKS if k in all_tracks]
-tkey = st.segmented_control("Track", keys, default=pre_track if pre_track in keys else keys[0],
-                            format_func=TRACKS.get, key=f"build-track-{pre_track}") or keys[0]
+if pre_track in keys:
+    st.session_state["build-track"] = pre_track
+st.session_state.setdefault("build-track", keys[0])
+tkey = st.segmented_control("Track", keys, format_func=TRACKS.get, key="build-track") or keys[0]
 track = all_tracks[tkey]
 steps = track.steps
 st.markdown(f"**{track.title}.** {track.goal}")
@@ -40,8 +42,14 @@ def note_id(sid: str) -> str:
     return notes.lesson_id("BUILD", sid if tkey == "transformer" else f"{tkey}-{sid}")
 
 labels = [f"{s.sid} · {s.title}" for s in steps]
-default = next((i for i, s in enumerate(steps) if s.sid == pre), 0)
-choice = st.selectbox("Step", labels, index=default, key=f"build-step-{tkey}-{pre}",
+step_key = f"build-step-{tkey}"
+if pre:
+    match = next((l for l, s in zip(labels, steps) if s.sid == pre), None)
+    if match:
+        st.session_state[step_key] = match
+if st.session_state.get(step_key) not in labels:
+    st.session_state[step_key] = labels[0]
+choice = st.selectbox("Step", labels, key=step_key,
                       format_func=lambda l: l + (" ✎" if note_id(l[:3]) in written else ""))
 s = steps[labels.index(choice)]
 

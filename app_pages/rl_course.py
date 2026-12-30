@@ -22,6 +22,8 @@ lessons = [(k, s.day) for k in keys for s in course[k].days]
 written = {n.lesson for n in notes.all_notes()}
 n_done = sum(notes.lesson_id(k, dday) in written for k, dday in lessons)
 st.progress(n_done / max(1, len(lessons)), text=f"Notes written for {n_done} of {len(lessons)} lessons")
+st.info("**New to RL? Start with R0** (three short lessons, no prior knowledge, with a click-to-step agent). "
+        "Order: R0 → R1 → R2 → R3 → R4 → week 17 (post-training).", icon=":material/flag:")
 with st.expander("How to practise", icon=":material/lightbulb:"):
     st.markdown(
         "* Work each equation on paper for a 2–3 state example before reading the code.\n"
@@ -29,10 +31,11 @@ with st.expander("How to practise", icon=":material/lightbulb:"):
         "on a laptop; Gymnasium, CleanRL and TRL are optional for the projects.\n"
         "* After each lesson, write **My notes** in your own words and rate your confidence. Low-confidence lessons "
         "are worth a second pass a few days later.")
-if pre not in keys:
-    pre = keys[0]
-key = st.segmented_control("Module", keys, default=pre, key=f"rl-module-{pre}",
-                           format_func=lambda k: f"{k} · {course[k].title.split('—')[-1].strip()}") or pre
+if pre in keys:                                   # arriving from a link: select that module (and day)
+    st.session_state["rl-module"] = pre
+st.session_state.setdefault("rl-module", keys[0])
+key = st.segmented_control("Module", keys, key="rl-module",
+                           format_func=lambda k: f"{k} · {course[k].title.split('—')[-1].strip()}") or keys[0]
 w = course[key]
 st.divider()
 st.header(w.title)
