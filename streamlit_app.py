@@ -20,6 +20,7 @@ sections = {
     "Daily": [
         page("today", "Today", ":material/today:", default=True),
         page("diagnostic", "Diagnostic & Week 0", ":material/quiz:"),
+        page("notes", "My notes", ":material/edit_note:"),
         page("roadmap", "6-month roadmap", ":material/map:"),
         page("review", "Review (spaced repetition)", ":material/replay:"),
         page("mock", "Mock interview", ":material/timer:"),
@@ -27,7 +28,9 @@ sections = {
         page("errorlog", "Error log", ":material/bug_report:"),
     ],
     "Learn": [
+        page("python_course", "Python course (zero → advanced)", ":material/school:"),
         page("theory", "Theory by week", ":material/menu_book:"),
+        page("electives", "Week 0 & electives (OOP…)", ":material/extension:"),
         page("exercises", "Coding exercises", ":material/code:"),
         page("coding", "Coding interview", ":material/terminal:"),
         page("cpp", "C/C++ track", ":material/memory:"),

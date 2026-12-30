@@ -5,7 +5,7 @@ import re
 
 import streamlit as st
 
-from . import content, papers, progress
+from . import content, notes, papers, progress
 from .plan import LABS, Task
 
 PAGES = {
@@ -29,6 +29,9 @@ PAGES = {
     "papers": "app_pages/papers.py",
     "coding": "app_pages/coding.py",
     "diagnostic": "app_pages/diagnostic.py",
+    "python_course": "app_pages/python_course.py",
+    "electives": "app_pages/electives.py",
+    "notes": "app_pages/notes.py",
 }
 
 KIND_ICON = {"theory": ":material/menu_book:", "exercise": ":material/code:", "coding": ":material/terminal:", "quiz": ":material/quiz:",
@@ -58,10 +61,17 @@ def data() -> dict:
     return st.session_state.progress
 
 
-def go_theory(week: int, day: int | None = None) -> None:
+def theory_page_for(week: int | str) -> str:
+    """Scheduled weeks live on Theory, P<n> on the Python course page, F0/E<n> on Week 0 & electives."""
+    if isinstance(week, int):
+        return PAGES["theory"]
+    return PAGES["python_course"] if str(week).startswith("P") else PAGES["electives"]
+
+
+def go_theory(week: int | str, day: int | None = None) -> None:
     st.session_state.theory_week = week
     st.session_state.theory_day = day
-    st.switch_page(PAGES["theory"])
+    st.switch_page(theory_page_for(week))
 
 
 def go_exercise(key: str) -> None:
@@ -136,3 +146,23 @@ def sources(titles: list[str], label: str = "Primary sources", where=None) -> No
     with (where or st).expander(f"{label} ({len(titles)})", icon=":material/article:"):
         st.markdown(papers.refs_markdown(titles))
         st.caption("Tick them off and write notes on the Papers page.")
+
+
+def notes_panel(lesson: str, title: str, expanded: bool | None = None) -> None:
+    """'My notes' for one lesson: your own words, what's unclear, and a confidence rating (saved to my_notes/)."""
+    n = notes.load(lesson)
+    label = "My notes" + (f" · saved {n.updated} · confidence {n.confidence}/5" if n else " · not written yet")
+    with st.expander(label, icon=":material/edit_note:", expanded=bool(n) if expanded is None else expanded):
+        st.caption("Explain it in your own words, as if to a colleague — that's how you find the gaps. Saved as "
+                   f"`my_notes/{lesson}.md`; push that folder and Claude can read your notes to improve the lessons.")
+        with st.form(f"notes-{lesson}", border=False):
+            understood = st.text_area("What I understood (in my own words)", n.understood if n else "", height=170,
+                                      placeholder="The key idea is … because … An example: …")
+            unclear = st.text_area("Still unclear / questions", n.unclear if n else "", height=90,
+                                   placeholder="I don't get why … / What happens if … ?")
+            conf = st.select_slider("How confident do you feel?", options=list(notes.CONFIDENCE),
+                                    value=n.confidence if n else 3,
+                                    format_func=lambda c: f"{c} · {notes.CONFIDENCE[c]}")
+            if st.form_submit_button("Save notes", icon=":material/save:", type="primary"):
+                saved = notes.save(lesson, title, understood, unclear, conf)
+                st.toast("Notes saved." if saved else "Empty notes — removed.", icon=":material/check:")

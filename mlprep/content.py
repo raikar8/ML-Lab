@@ -154,7 +154,8 @@ def weeks() -> dict[int, Week]:
 @lru_cache(maxsize=1)
 def exercises() -> dict[str, Exercise]:
     return {p.stem: parse_exercise(p)
-            for p in sorted(EX_DIR.glob("f*.py")) + sorted(EX_DIR.glob("w*.py")) + sorted(EX_DIR.glob("e*.py"))}
+            for p in sorted(EX_DIR.glob("p*.py")) + sorted(EX_DIR.glob("f*.py")) + sorted(EX_DIR.glob("w*.py"))
+            + sorted(EX_DIR.glob("e*.py"))}
 
 
 @lru_cache(maxsize=1)
@@ -181,9 +182,38 @@ def foundations() -> dict[str, Week]:
     return out
 
 
+@lru_cache(maxsize=1)
+def python_course() -> dict[str, Week]:
+    """The Python course from zero to advanced (content/python/p<n>.md), keyed 'P<n>'. Question ids are p<n>qNN."""
+    out = {}
+    for p in sorted((ROOT / "content" / "python").glob("p*.md"), key=lambda p: int(p.stem[1:])):
+        w = parse_week(p)
+        for q in w.questions:
+            q.qid = p.stem + q.qid[3:]
+        out[p.stem.upper()] = w
+    return out
+
+
 def optional_weeks() -> dict[str, Week]:
-    """Week 0 first, then the electives — everything outside the 27-week schedule."""
+    """Week 0 first, then the electives — the optional sections on the 'Week 0 & electives' page."""
     return {**foundations(), **electives()}
+
+
+def extra_weeks() -> dict[str, Week]:
+    """Everything outside the 27-week schedule: the Python course, Week 0 and the electives."""
+    return {**python_course(), **foundations(), **electives()}
+
+
+def section_label(key: int | str) -> str:
+    """'W05', 'P1', 'F0', 'E2' — how a section is named in lists."""
+    return f"W{key:02d}" if isinstance(key, int) else str(key)
+
+
+def exercise_section(e: "Exercise") -> str:
+    """Section key of an exercise: 'W05' for weekly files, else the prefix of the file name ('P1', 'F0', 'E2')."""
+    if e.key.startswith("w"):
+        return f"W{e.week:02d}"
+    return e.key.split("_", 1)[0].upper()
 
 
 def all_questions() -> list[Question]:

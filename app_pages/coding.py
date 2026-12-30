@@ -6,10 +6,11 @@ import time
 import pandas as pd
 import streamlit as st
 
+from mlprep.editor import code_box
 from mlprep import coding, content, progress
 from mlprep.runner import run_pytest
 from mlprep.stubs import stub_source
-from mlprep.ui import data, go_coding, go_exercise, md
+from mlprep.ui import data, go_coding, go_exercise, md, notes_panel
 
 d = data()
 probs = coding.problems()
@@ -155,7 +156,7 @@ with tab_practice:
                 tcol3.caption(f"A timer is running for *{probs[timer['key']].title}*.")
         if tcol2.button("Reset code to blank stub", key="cp-reset", help="Start a re-solve from scratch"):
             p.stub_path.write_text(stub_source(p.solution_path.read_text(encoding="utf-8")), encoding="utf-8")
-            st.session_state.pop(f"cp-code-{key}", None)
+            st.session_state[f"cp-rev-{key}"] = st.session_state.get(f"cp-rev-{key}", 0) + 1
             st.rerun()
 
         hkey = f"hints-{key}"
@@ -168,9 +169,9 @@ with tab_practice:
                 timer["hints"] = timer.get("hints", 0) + 1
             st.rerun()
 
-        code = st.text_area("Your solution (saved to the exercise file)", p.stub_path.read_text(encoding="utf-8"),
-                            height=380, key=f"cp-code-{key}")
-        if st.button("Save & run tests", type="primary", icon=":material/play_arrow:", key=f"cp-run-{key}"):
+        code, run_now = code_box("Your solution (saved to the exercise file)", p.stub_path.read_text(encoding="utf-8"),
+                                 key=f"cp-code-{key}-{st.session_state.get(f'cp-rev-{key}', 0)}", height=380)
+        if st.button("Save & run tests", type="primary", icon=":material/play_arrow:", key=f"cp-run-{key}") or run_now:
             run_and_record(key, code)
         st.caption(f"Prefer your own editor? Edit `exercises/{key}.py`, then run "
                    f"`pytest tests/exercises/test_{key}.py`, or press the button here to log the attempt.")
@@ -187,6 +188,7 @@ with tab_practice:
         with st.expander("Reference solution"):
             if st.toggle("I've made a real attempt — show it", key=f"cp-sol-{key}"):
                 st.code(p.solution_path.read_text(encoding="utf-8"), language="python")
+        notes_panel(f"cp-{key}", f"Coding interview · {p.title}")
 
 
 # ---- Timed mock --------------------------------------------------------------------------
@@ -232,8 +234,9 @@ with tab_mock:
                 st.subheader(f"Problem {i + 1}: {p.title}" + (" ✅" if done else ""))
                 st.caption(f"{p.level} · target {p.minutes} min")
                 md(p.spec)
-                code = st.text_area("Solution", p.stub_path.read_text(encoding="utf-8"), height=300, key=f"cm-code-{key}")
-                if st.button("Run tests", key=f"cm-run-{key}"):
+                code, run_now = code_box("Solution", p.stub_path.read_text(encoding="utf-8"), height=300,
+                                         key=f"cm-code-{key}")
+                if st.button("Run tests", key=f"cm-run-{key}") or run_now:
                     p.stub_path.write_text(code, encoding="utf-8")
                     with st.spinner("Running…"):
                         ok, out = run_pytest(p.test_path)

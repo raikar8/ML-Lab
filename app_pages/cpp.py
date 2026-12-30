@@ -5,6 +5,7 @@ import subprocess
 
 import streamlit as st
 
+from mlprep.editor import code_box
 from mlprep import progress
 from mlprep.content import ROOT
 from mlprep.ui import data, md
@@ -65,9 +66,10 @@ def run():
 
 
 with t_edit:
-    code = st.text_area("Your code (saved to the exercise header)", ex_path.read_text(encoding="utf-8"), height=440,
-                        key=f"cpp-{key}")
-    if st.button("Save, compile & test", type="primary", icon=":material/play_arrow:", disabled=not compiler):
+    code, run_now = code_box("Your code (saved to the exercise header)", ex_path.read_text(encoding="utf-8"),
+                             key=f"cpp-{key}", height=440, lang="c_cpp")
+    if (st.button("Save, compile & test", type="primary", icon=":material/play_arrow:", disabled=not compiler)
+            or (run_now and compiler)):
         ex_path.write_text(code, encoding="utf-8")
         with st.spinner("Compiling…"):
             ok, out = run()

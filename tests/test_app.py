@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parent.parent
 os.environ.setdefault("MLPREP_PROGRESS", str(Path(tempfile.mkdtemp()) / "progress.json"))
+os.environ.setdefault("MLPREP_NOTES", str(Path(tempfile.mkdtemp()) / "my_notes"))
 
 
 def _pages():
@@ -41,11 +42,48 @@ def test_theory_every_week_and_section():
 
 def test_theory_electives_and_reading():
     from mlprep import content
-    for key in list(content.electives()):
-        at = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=120)
-        at.run()
-        at.session_state["theory_week"] = key
-        at.switch_page("app_pages/theory.py")
-        at.run()
-        assert not at.exception, [e.message for e in at.exception]
+    from mlprep.ui import theory_page_for
+    for key in list(content.extra_weeks()):
+        for day in (None, 2):
+            at = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=120)
+            at.run()
+            at.session_state["theory_week"] = key
+            at.session_state["theory_day"] = day
+            at.switch_page(theory_page_for(key))
+            at.run()
+            assert not at.exception, (key, [e.message for e in at.exception])
     assert len(content.reading()) == 27
+
+
+def test_notes_roundtrip_and_page(tmp_path, monkeypatch):
+    monkeypatch.setenv("MLPREP_NOTES", str(tmp_path / "n"))
+    from mlprep import notes
+    assert notes.lesson_id(5, 2) == "W05-D2" and notes.lesson_id("P1", 3) == "P1-D3"
+    n = notes.save("P1-D3", "Python · P1 D3", "if/elif/else picks one branch", "why is `while` else useful?", 2)
+    assert n.revisions == 1 and (tmp_path / "n" / "P1-D3.md").exists()
+    n2 = notes.save("P1-D3", "Python · P1 D3", "updated", "", 4)
+    assert n2.revisions == 2 and n2.created == n.created and notes.load("P1-D3").understood == "updated"
+    notes.save("ex-p1_basics", "Exercise", "ok", "", 5)
+    assert [x.track for x in notes.all_notes()] and "P1-D3" in notes.export_markdown(notes.all_notes())
+    at = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=120)
+    at.run()
+    at.switch_page("app_pages/notes.py")
+    at.run()
+    assert not at.exception and any("Lessons with notes" in m.label for m in at.metric)
+    assert notes.save("P1-D3", "x", "  ", "", 3) is None and notes.load("P1-D3") is None
+
+
+def test_notes_panel_saves_from_a_lesson(tmp_path, monkeypatch):
+    monkeypatch.setenv("MLPREP_NOTES", str(tmp_path / "n"))
+    from mlprep import notes
+    at = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=120)
+    at.run()
+    at.session_state["theory_week"] = 3
+    at.session_state["theory_day"] = 1
+    at.switch_page("app_pages/theory.py")
+    at.run()
+    at.text_area[0].input("Bias is error from wrong assumptions.")
+    at.button(key="FormSubmitter:notes-W03-D1-Save notes").click()
+    at.run()
+    assert not at.exception
+    assert notes.load("W03-D1").understood == "Bias is error from wrong assumptions."
