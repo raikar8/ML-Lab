@@ -27,6 +27,8 @@ def test_page_renders(path):
     at.switch_page(path)
     at.run()
     assert not at.exception, [e.message for e in at.exception]
+    # the page must actually render something (guards against a silent no-op, e.g. an unsupported Streamlit)
+    assert len(at.title) + len(at.header) + len(at.markdown) > 0, f"{path} rendered nothing"
 
 
 def test_theory_every_week_and_section():

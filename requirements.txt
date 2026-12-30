@@ -1,4 +1,4 @@
-streamlit>=1.40
+streamlit>=1.50       # tested on 1.50 and 1.69; 1.45 and older cannot run the app
 numpy>=1.26
 pandas>=2.0
 plotly>=5.20
