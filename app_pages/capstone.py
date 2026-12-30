@@ -75,8 +75,8 @@ for f in fields:
         progress.save(d)
 if (OUT / "report.md").exists():
     with st.expander("Latest pipeline report (capstone/out/report.md)", expanded=True):
-        st.markdown((OUT / "report.md").read_text())
+        st.markdown((OUT / "report.md").read_text(encoding="utf-8"))
     if (OUT / "metrics.json").exists():
-        st.json(json.loads((OUT / "metrics.json").read_text()), expanded=False)
+        st.json(json.loads((OUT / "metrics.json").read_text(encoding="utf-8")), expanded=False)
 else:
     st.caption("Run the pipeline to see its report here.")

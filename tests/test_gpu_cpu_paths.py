@@ -24,6 +24,6 @@ def test_static_cache_decode_matches_full():
 def test_ddp_script_runs_on_cpu():
     r = subprocess.run([sys.executable, "-m", "torch.distributed.run", "--nproc_per_node=2", "--master_port=29531",
                         str(ROOT / "gpu" / "dist_train.py"), "--mode", "ddp", "--d", "64", "--layers", "2", "--steps", "4",
-                        "--batch", "2", "--seq", "32"], capture_output=True, text=True, timeout=300, cwd=ROOT)
+                        "--batch", "2", "--seq", "32"], capture_output=True, text=True, encoding="utf-8", timeout=300, cwd=ROOT)
     assert r.returncode == 0, r.stderr[-3000:]
     assert "mode=ddp world=2" in r.stdout

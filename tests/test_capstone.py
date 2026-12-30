@@ -50,5 +50,5 @@ def test_requantize_and_engine_matches_fake_quant(tmp_path):
     if cxx is None:
         pytest.skip("no C++ compiler")
     src = tmp_path / "t.cpp"
-    src.write_text('#include "kws_model.h"\nint main() { return L0_W[0] == 127 ? 0 : 0; }\n')
+    src.write_text('#include "kws_model.h"\nint main() { return L0_W[0] == 127 ? 0 : 0; }\n', encoding="utf-8")
     assert subprocess.run([cxx, "-std=c++17", f"-I{tmp_path}", str(src), "-o", str(tmp_path / "t")]).returncode == 0

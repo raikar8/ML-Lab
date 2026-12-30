@@ -33,7 +33,7 @@ def test_targets():
 def test_huber_and_loss():
     x = torch.linspace(-3, 3, 13)
     assert torch.allclose(m.huber(x), F.huber_loss(x, torch.zeros_like(x), reduction="none"))
-    tree = ast.parse(Path(m.__file__).read_text())
+    tree = ast.parse(Path(m.__file__).read_text(encoding="utf-8"))
     assert not any(isinstance(n, ast.Attribute) and n.attr == "huber_loss" for n in ast.walk(tree))
     torch.manual_seed(0)
     net, tgt = torch.nn.Linear(3, 2), torch.nn.Linear(3, 2)

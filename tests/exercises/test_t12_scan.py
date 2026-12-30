@@ -31,7 +31,7 @@ def test_parallel_scan_matches():
     for T in (1, 2, 5, 16, 37):
         a, b = torch.rand(2, T, 3), torch.randn(2, T, 3)
         assert torch.allclose(m.parallel_scan(a, b), m.linear_recurrence(a, b), atol=1e-5)
-    src = Path(m.__file__).read_text()
+    src = Path(m.__file__).read_text(encoding="utf-8")
     tree = ast.parse(src)
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "parallel_scan")
     assert not any(isinstance(n, ast.For) for n in ast.walk(fn)), "loop over rounds (while), not over time steps"

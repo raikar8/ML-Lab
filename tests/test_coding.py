@@ -90,13 +90,13 @@ def test_practice_solve_with_timer_hint_and_reset(tmp_path, monkeypatch):
         assert at.session_state["coding_timer"]["key"] == key
         at.button(key=f"cp-hint-{key}-0").click().run()
         assert at.session_state["coding_timer"]["hints"] == 1
-        at.text_area(key=f"cp-code-{key}-0").input(p.solution_path.read_text())
+        at.text_area(key=f"cp-code-{key}-0").input(p.solution_path.read_text(encoding="utf-8"))
         at.button(key=f"cp-run-{key}").click().run()
         assert not at.exception, [e.message for e in at.exception]
         e = at.session_state["progress"]["coding"][key]
         assert e["attempts"][-1]["passed"] and e["attempts"][-1]["hints"] == 1 and e["rung"] == 0
         at.button(key="cp-reset").click().run()
-        assert "NotImplementedError" in p.stub_path.read_text()
+        assert "NotImplementedError" in p.stub_path.read_text(encoding="utf-8")
     finally:
         shutil.copy(backup, p.stub_path)
 
@@ -137,6 +137,6 @@ def test_today_links_to_resolves():
 
 def test_stubs_do_not_reveal_hints_or_complexity():
     for p in coding.problems().values():
-        head = p.stub_path.read_text().split('"""')[1]
+        head = p.stub_path.read_text(encoding="utf-8").split('"""')[1]
         assert "hint:" not in head and "follow-up:" not in head and "complexity:" not in head, p.key
         assert p.title in head and p.spec.splitlines()[0] in head

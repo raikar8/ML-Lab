@@ -49,7 +49,7 @@ def test_list_files(tmp_path):
     for rel in ["b/2.wav", "a/1.wav", "a/notes.txt", "c/d/3.wav"]:
         f = tmp_path / rel
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text("x")
+        f.write_text("x", encoding="utf-8")
     (tmp_path / "dir.wav").mkdir()
     got = m.list_files(tmp_path, ".wav")
     assert [p.relative_to(tmp_path).as_posix() for p in got] == ["a/1.wav", "b/2.wav", "c/d/3.wav"]

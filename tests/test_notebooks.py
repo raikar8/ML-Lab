@@ -11,7 +11,7 @@ def test_notebooks_parse():
     files = sorted(NB.glob("*.ipynb"))
     assert len(files) == 7
     for f in files:
-        nb = json.loads(f.read_text())
+        nb = json.loads(f.read_text(encoding="utf-8"))
         for c in nb["cells"]:
             if c["cell_type"] == "code":
                 src = "".join(c["source"])

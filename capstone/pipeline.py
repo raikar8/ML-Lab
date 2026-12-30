@@ -124,7 +124,7 @@ def main(argv=None):
     res["latency_fp32_cpu_ms_p50_p99"] = latency_ms(pruned)
     export_c_header(eng, OUT / "kws_model.h", n_classes=10)
     torch.save(pruned, OUT / "model_fp32.pt")
-    (OUT / "metrics.json").write_text(json.dumps(res, indent=1))
+    (OUT / "metrics.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     lines = ["# Capstone report", "", f"Data: {a.data}. Test samples: {len(xt)}." + (" **--fast smoke test: accuracies are not meaningful.**" if a.fast else ""), "",
              "| Stage | Accuracy | Params | MACs |", "|---|---|---|---|"]
     for k, v in res.items():
@@ -136,7 +136,7 @@ def main(argv=None):
               f"FP32 CPU latency per 1 s window (this machine): p50 {res['latency_fp32_cpu_ms_p50_p99'][0]:.2f} ms, "
               f"p99 {res['latency_fp32_cpu_ms_p50_p99'][1]:.2f} ms.", "",
               "Next: measure on your target (see the Capstone page) and fill in device latency, energy and memory."]
-    (OUT / "report.md").write_text("\n".join(lines))
+    (OUT / "report.md").write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))
     return res
 

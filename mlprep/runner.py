@@ -10,10 +10,12 @@ from .content import ROOT
 
 
 def run_pytest(test_path: Path, timeout: int = 300) -> tuple[bool, str]:
-    env = dict(os.environ, MLPREP_TARGET="exercises")
+    # UTF-8 both ways: on Windows the default code page cannot encode the →, ≤, − in test output
+    env = dict(os.environ, MLPREP_TARGET="exercises", PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     try:
         r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "--no-header", "-p", "no:cacheprovider",
-                            str(test_path)], cwd=ROOT, capture_output=True, text=True, env=env, timeout=timeout)
+                            str(test_path)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", env=env, timeout=timeout)
     except subprocess.TimeoutExpired:
         return False, f"Timed out after {timeout} s — look for an infinite loop or an exponential algorithm."
     return r.returncode == 0, (r.stdout + r.stderr)[-6000:]

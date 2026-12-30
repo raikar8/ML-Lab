@@ -14,6 +14,6 @@ MUST_SHIP = ["content", "mlprep", "app_pages", "solutions", "exercises", "tests"
 def test_no_app_file_is_gitignored():
     files = [str(p.relative_to(ROOT)) for d in MUST_SHIP for p in (ROOT / d).rglob("*")
              if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
-    out = subprocess.run(["git", "check-ignore", "--stdin"], input="\n".join(files), text=True,
+    out = subprocess.run(["git", "check-ignore", "--stdin"], input="\n".join(files), text=True, encoding="utf-8",
                          capture_output=True, cwd=ROOT).stdout.split()
     assert out == [], f"these app files are ignored by .gitignore and would not be pushed: {out[:10]}"

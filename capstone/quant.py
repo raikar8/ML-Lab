@@ -200,5 +200,5 @@ def export_c_header(engine: Int8Engine, path, n_classes):
         out += [arr("int8_t", f"L{i}_W", L["qw"]), arr("int32_t", f"L{i}_B", L["qb"]),
                 arr("int32_t", f"L{i}_M0", L["M0"]), arr("int8_t", f"L{i}_SHIFT", L["shift"])]
     out += [arr("int8_t", "FC_W", engine.fc["qw"]), arr("int32_t", "FC_B", engine.fc["qb"])]
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.writelines(out)

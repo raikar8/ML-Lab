@@ -1,4 +1,5 @@
 """C/C++ track: embedded/real-time exercises compiled and tested from the app."""
+import os
 import re
 import shutil
 import subprocess
@@ -52,14 +53,15 @@ t_edit, t_test, t_sol = st.tabs(["Edit & run", "Tests", "Reference solution"])
 
 
 def run():
-    exe = CPP / "build-app" / f"test_{key}"
+    exe = CPP / "build-app" / (f"test_{key}.exe" if os.name == "nt" else f"test_{key}")
     exe.parent.mkdir(exist_ok=True)
     c = subprocess.run([compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-pthread", f"-I{CPP / 'exercises'}",
-                        f"-I{CPP / 'tests'}", str(test_path), "-o", str(exe)], capture_output=True, text=True, timeout=180)
+                        f"-I{CPP / 'tests'}", str(test_path), "-o", str(exe)], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=180)
     if c.returncode:
         return False, "Compilation failed:\n" + c.stderr[-5000:]
     try:
-        r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([str(exe)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         return r.returncode == 0, (c.stderr[-2000:] + r.stdout[-5000:] + r.stderr[-1000:])
     except subprocess.TimeoutExpired:
         return False, "Test timed out (30 s) — an infinite loop? (stubs that return 0 can make loops spin)"

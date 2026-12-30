@@ -90,7 +90,7 @@ def main():
         print(f"mode={a.mode} world={world} params={n_params / 1e6:.0f}M loss={loss.item():.3f}")
         for r, s in enumerate(allstats):
             print(f"  rank {r}: step {s[0].item() * 1e3:.0f} ms, peak memory {s[1].item():.2f} GiB")
-        print(f"  expected optimiser+weights+grads ≈ {16 * n_params / 2 ** 30 / (world if a.mode == 'fsdp' else 1):.2f} GiB "
+        print(f"  expected optimiser+weights+grads ~ {16 * n_params / 2 ** 30 / (world if a.mode == 'fsdp' else 1):.2f} GiB "
               f"per rank ({'sharded' if a.mode == 'fsdp' else 'replicated'}), plus activations")
     dist.destroy_process_group()
 
