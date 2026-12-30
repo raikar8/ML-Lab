@@ -402,3 +402,327 @@ voice changes; enrolment in noisy conditions; evaluation without references.
 
 ### Follow-ups
 How would you evaluate personalised vs generic models fairly? What's the memory cost of storing several users' embeddings?
+
+## llm-batching | LLM inference service with batching on a fixed GPU budget | llm, serving, infrastructure
+
+### Prompt
+Users send prompts to one model served on a small GPU fleet. Each GPU can process a batch of up to N sequences at once.
+Requests arrive unevenly; users are waiting. Design the service that accepts requests, batches them and streams tokens back.
+(Reported in 2025–26 as one of the most common design questions at frontier labs; sometimes framed as "critique this design".)
+
+### Clarify first
+Interactive (streaming chat) or offline (batch jobs)? Prompt and output length distributions? Latency SLOs: time to first
+token (TTFT) and time per output token (TPOT)? One model or several (and LoRA adapters)? Priorities/tiers? Hardware and memory per
+GPU? Is prefix reuse common (system prompts, multi-turn)?
+
+### Key numbers
+Decode is memory-bandwidth-bound: single-stream speed ≈ HBM bandwidth ÷ bytes read per token (weights + KV). KV per token from the
+architecture (e.g. ~128 KiB for a 7B GQA-8 model in bf16) sets how many concurrent sequences fit: (HBM − weights) ÷ (KV per token ×
+average context). Typical interactive targets: TTFT ≲ 0.5–1 s, TPOT ≲ 30–50 ms. State your assumptions and compute these out loud.
+
+### Reference design
+API gateway (auth, rate limits, quotas per tier) → request queue with priorities → **scheduler** per model replica doing
+**continuous (iteration-level) batching**: every decode step, finished sequences leave and waiting ones join; long prompts are
+**chunked** so prefill doesn't stall decode. **Paged KV cache** (fixed-size blocks, block tables) to avoid fragmentation;
+**prefix caching** for shared system prompts. Admission control: admit only if KV blocks are available, otherwise queue or preempt
+(swap/recompute) low-priority sequences. Optional **prefill/decode disaggregation** at scale. Streaming responses over SSE/websockets.
+Autoscaling on queue depth and KV utilisation; health checks and graceful draining. Metrics: TTFT/TPOT percentiles, tokens/s,
+goodput (requests within SLO), KV utilisation, batch size, preemptions.
+
+### Trade-offs & pitfalls
+Bigger batches raise throughput but raise TPOT; static batching wastes slots on finished sequences; reserving max-length KV per
+request wastes most memory; speculative decoding helps at low load but fades at high batch; fairness between long and short
+requests; head-of-line blocking from huge prompts. Failure handling: a GPU dies mid-generation (retry from the prompt, or resume
+from a checkpointed KV if supported); client disconnects (cancel and free blocks).
+
+### Follow-ups
+How do you serve 50 fine-tuned variants (multi-LoRA batching)? What changes for a 1M-context request? How would you test the
+scheduler (simulation with recorded traffic)? What do you monitor to catch a regression after a kernel upgrade?
+
+## chat-assistant | A ChatGPT/Claude-style chat service (conversations, branching, files, tools) | llm, product, distributed-systems
+
+### Prompt
+Design the backend of a consumer chat assistant: users have many conversations, each a sequence of messages; they can edit an
+earlier message and **branch** the conversation; responses stream; users can attach files and the model can call tools.
+
+### Clarify first
+Daily active users and messages per day? Model serving is a separate service (assume an inference API)? Retention and privacy
+requirements? Must branches be shown as a tree? Search across conversations? Offline/mobile sync?
+
+### Key numbers
+E.g. 10M DAU × 20 messages/day ≈ 2.3k messages/s average (×3–5 at peak); average conversation of a few thousand tokens; context
+assembly must finish in tens of milliseconds before the model call; storage ≈ messages × average size (text is small; files dominate).
+
+### Reference design
+Data model: conversation → messages as a **tree** (each message has a parent id; the UI shows the current path; editing creates a
+sibling). Services: auth, conversation store (a document or relational DB sharded by user id), file store (object storage +
+extraction pipeline + per-conversation retrieval index), **context builder** (system prompt + memory + truncated or summarised
+history along the current branch + retrieved file chunks, within the token budget), orchestrator (calls the inference API, runs the
+tool loop with timeouts, streams tokens to the client over SSE/websockets and persists them as they arrive), safety layer (input and
+output classifiers), and usage metering. Prompt caching for the long shared prefix of a conversation.
+
+### Trade-offs & pitfalls
+Summarising old turns saves tokens but loses detail; storing the full tree vs only the active path; consistency when the user sends a
+new message while a response is still streaming; retries without double-charging; tool calls with side effects need idempotency;
+privacy (deletion must also purge derived indexes and caches).
+
+### Follow-ups
+How do you add long-term memory across conversations? How do you roll out a new model safely (shadow traffic, A/B on thumbs-up rate
+and regenerate rate, evals gates)? How do you handle a model-provider outage (fallback model, degrade gracefully)?
+
+## enterprise-rag | Enterprise search / RAG over private documents with permissions | llm, rag, retrieval
+
+### Prompt
+Employees ask questions in natural language over the company's documents (wikis, tickets, PDFs, email). Answers must cite sources
+and must **never** reveal documents the user isn't allowed to see.
+
+### Clarify first
+Corpus size and update rate? Document types (scanned PDFs, tables, code)? Latency target? Required citation granularity? Is
+"no answer" acceptable? Multilingual? Which permission systems (ACLs per document, groups)?
+
+### Key numbers
+E.g. 50M chunks × 1024-d embeddings × 2 bytes ≈ 100 GB of vectors (compress with product quantisation or int8); retrieval within
+~100–200 ms; LLM answer with 5–20 retrieved chunks of ~500 tokens each; re-index changed documents within minutes.
+
+### Reference design
+Ingestion: connectors → parsing (OCR, layout, table extraction) → chunking (structure-aware, with overlap) → embeddings + metadata
+(source, ACL principals, timestamps) → hybrid index (BM25 + vector ANN such as HNSW). Query: rewrite or expand the query → hybrid
+retrieval **filtered by the user's permissions at query time** (pre-filtering in the index, not after) → cross-encoder re-ranking →
+answer generation with citations and an instruction to say "not found" → citation verification. Evaluation: a golden set of questions
+with relevant documents; retrieval recall@k, answer faithfulness/groundedness, citation precision; LLM-as-judge calibrated against
+human ratings.
+
+### Trade-offs & pitfalls
+Chunk size (context vs precision); stale ACLs leaking documents (sync ACL changes fast, filter at query time); prompt injection
+inside documents ("ignore previous instructions"): treat retrieved text as data, never instructions; long-context models vs
+retrieval (cost, latency, "lost in the middle"); fine-tuning rarely beats good retrieval for knowledge.
+
+### Follow-ups
+How do you handle a question that needs information from 30 documents (multi-hop, agentic retrieval)? How do you detect that the
+system is getting worse over time? How would you support on-device / offline search for field engineers?
+
+## support-agent | A customer-support agent that takes actions with tools and guardrails | llm, agents, safety
+
+### Prompt
+An LLM agent handles customer conversations for an airline or a car company: it can look up bookings, change reservations, issue
+refunds up to a limit and hand off to humans. Design it so that it is helpful, safe and measurable.
+
+### Clarify first
+Which actions and their risk levels? Channels (chat, voice)? Policies the agent must follow? Volume? Required handoff rate and
+satisfaction targets? Audit and compliance requirements?
+
+### Key numbers
+Tool-call latency budget per turn (~1–2 s total for chat); cost per conversation (tokens × price) vs a human agent; target
+automation rate and escalation rate; error budget for wrong actions (near zero for refunds above a threshold).
+
+### Reference design
+Orchestrator implementing the tool loop (or a state graph: classify intent → gather slots → confirm → act), tools with strict
+schemas and server-side **authorisation** (the agent can only act on the authenticated customer's records), policy checks in code
+(not just in the prompt) for limits, **human approval** for high-risk actions, conversation memory, and handoff with a summary.
+Guardrails: input/output classifiers, PII redaction in logs, prompt-injection defences. Evaluation: simulated customers (an LLM with a
+hidden goal and persona) over a scenario suite, scored on task success **verified against the backend state**, policy violations
+and turns; production monitoring of escalations, complaints and action reversals.
+
+### Trade-offs & pitfalls
+Prompt-only policies are bypassable; agents claiming success without performing the action; loops; over-escalation vs risky
+autonomy; latency of multi-step tool use; testing non-deterministic behaviour (fix seeds, use scripted fake models in CI).
+
+### Follow-ups
+How would you train it to improve (RL on simulated conversations with verifiable rewards, R4 D5)? How do you roll out a new model
+version? What changes for a voice channel (see voice-agent-cloud)?
+
+## llm-eval-platform | An evaluation and regression platform for LLM features | llm, evaluation, mlops
+
+### Prompt
+Teams ship prompt, model and retrieval changes weekly. Design a platform that tells them, before release and in production,
+whether a change made things better or worse.
+
+### Clarify first
+Task types (classification, extraction, chat, code, agents)? Who writes test cases? Budget for human labels and LLM-judge calls?
+Release cadence and the gates required?
+
+### Key numbers
+Suite size for detecting a 2-point change in a binary metric at 95% confidence: roughly a few thousand items (binomial standard
+error ≈ √(p(1−p)/n)); judge cost per run; turnaround target (e.g. < 30 min for a pre-merge suite).
+
+### Reference design
+Versioned datasets (golden sets, adversarial sets, sampled production traffic with consent), versioned configs (prompt, model,
+retriever, parameters), a runner that executes candidates and baselines, scorers (exact/structured checks, code execution, retrieval
+metrics, **LLM-as-judge with a rubric, calibrated against human labels**, pairwise preference), statistics (confidence intervals,
+paired tests, per-slice breakdowns), dashboards and **release gates**. Production: online metrics (thumbs, regenerate rate, task
+success), canaries and A/B tests, drift alerts, and a loop that turns failures into new test cases.
+
+### Trade-offs & pitfalls
+Judge bias (position, length, self-preference): randomise order, calibrate, spot-check; contamination of benchmarks; overfitting to
+the suite; small suites giving noisy decisions; non-determinism (fix temperature, repeat runs).
+
+### Follow-ups
+How do you evaluate an agent that takes 20 steps? How do you evaluate safety? How do you decide a model is good enough to replace the
+current one?
+
+## voice-agent-cloud | A real-time voice agent (ASR → LLM → TTS) with barge-in and a latency budget | voice, llm, real-time
+
+### Prompt
+Design a phone or in-car voice assistant that holds a natural spoken conversation, can be interrupted, and calls tools (calendar,
+navigation, booking). Users judge it by how fast and natural it feels.
+
+### Clarify first
+Telephony (8 kHz) or app/car (16–48 kHz)? Languages and accents? Cloud, on-device or hybrid? Which tools? Turn-taking expectations
+(barge-in, back-channels)? Privacy and recording rules? Concurrency and cost per minute?
+
+### Key numbers
+Industry guidance in 2025–26 targets roughly **700–800 ms from end of user speech to first audio** of the reply. A budget to state:
+end-of-turn detection 150–300 ms, streaming ASR finalisation ~100–200 ms, LLM time to first token ~200–400 ms, TTS time to first
+audio ~100–200 ms, network/telephony 50–150 ms. Streaming ASR chunks of 80–160 ms. Cost per minute = ASR + LLM tokens + TTS characters.
+
+### Reference design
+Media layer (WebRTC/SIP, jitter buffer, AEC on the device or in the media server) → VAD + **semantic end-of-turn detection** → streaming
+ASR with partial hypotheses → LLM with tool calling, streaming tokens → sentence-chunked **streaming TTS** → playback. **Barge-in**:
+when user speech is detected during playback, stop TTS within ~100–200 ms, keep what was actually played in the context, and
+cancel in-flight generation. Fillers ("let me check…") to mask slow tools. Alternative: an end-to-end **speech-to-speech** model
+(full-duplex, e.g. Moshi-style) gives lower latency and better prosody but less control, harder tool use and evaluation; many
+products combine them. Hybrid in-car: wake word, AEC, beamforming and basic commands on device (see the on-device designs), open
+conversation in the cloud, with graceful degradation offline.
+
+### Trade-offs & pitfalls
+Aggressive end-of-turn detection cuts people off; conservative detection feels slow. Echo of the assistant's own voice triggering
+false barge-ins (needs good AEC). ASR errors propagating to the LLM (pass n-best or confidence). Long LLM answers are bad for voice
+(constrain style). Evaluate with per-stage latency percentiles, task success, interruption handling and MOS-style naturalness ratings.
+
+### Follow-ups
+How would you make it work in a noisy car at 130 km/h? How do you evaluate turn-taking? How do you handle a slow tool (10 s) without
+dead air? What runs on device if connectivity drops?
+
+## code-assistant | An agentic code assistant that explores a large repository | llm, agents, developer-tools
+
+### Prompt
+Design an assistant that answers questions about and makes changes to a large private codebase (millions of lines), respecting each
+user's access rights.
+
+### Clarify first
+IDE plugin or chat? Read-only Q&A or edits with PRs? Languages? Freshness (code changes constantly)? Latency expectations? Security
+boundaries (secrets, private repos)?
+
+### Key numbers
+Context budget per call (e.g. 100–200K tokens) vs repository size (far larger), so retrieval and navigation are mandatory; index
+update latency after a push (minutes); cost per task.
+
+### Reference design
+Indexing: code-aware chunking (functions, classes), symbol graph (definitions, references, imports), embeddings + lexical search,
+incremental updates on push, all filtered by the user's repository permissions. Agent tools: search, open file, go to definition,
+list references, run tests in a **sandbox**, propose a diff. Loop with a step budget; plans; context management (summarise explored
+files). Changes go through tests and human review. Evaluation: tasks from real issues with hidden tests (SWE-bench-style), plus
+retrieval accuracy and user acceptance rates.
+
+### Trade-offs & pitfalls
+Retrieval vs long context; stale indexes; the agent editing the wrong file; secrets leaking into prompts or logs; sandbox escape;
+non-deterministic edits in CI.
+
+### Follow-ups
+How do you measure whether it actually saves developers time? How do you stop prompt injection via code comments or issues?
+
+## finetune-platform | A fine-tuning / post-training platform (SFT, LoRA, preference and RL) | llm, training, mlops
+
+### Prompt
+Internal teams want to adapt a base model to their tasks. Design a platform that takes their data and produces evaluated, deployable
+fine-tuned models.
+
+### Clarify first
+Model sizes? Methods (SFT, LoRA/QLoRA, DPO, RL with verifiers)? Data sensitivity? GPU pool? Turnaround time? Who approves deployment?
+
+### Key numbers
+LoRA trainable parameters ≈ 2·r·d per adapted matrix (≪ 1% of the model); memory for full fine-tuning ≈ 16–20 bytes/parameter with
+Adam in mixed precision vs ~2 bytes/parameter (frozen bf16) or ~0.5 (4-bit QLoRA) + adapters; job sizes and queueing.
+
+### Reference design
+Data intake (schema validation, PII scanning, dedup, contamination checks against eval sets) → recipe selection (prompting/RAG first;
+LoRA SFT; DPO on preference pairs; GRPO-style RL when answers are verifiable) → job scheduler on a GPU pool (priorities, preemption,
+checkpointing) → automatic evaluation against the base model and the team's suite → registry with lineage (data, code, hyper-
+parameters) → deployment as merged weights or as LoRA adapters on shared multi-LoRA serving.
+
+### Trade-offs & pitfalls
+Fine-tuning for knowledge (use retrieval instead); catastrophic forgetting and safety regressions (evaluate safety too); overfitting
+small datasets; reward hacking in RL; cost of many full models vs adapters.
+
+### Follow-ups
+How do you decide between prompting, RAG, LoRA and full fine-tuning? How do you post-train a maths model with verifiable rewards?
+
+## feed-ranking | A personalised feed / recommendation system | recsys, ranking, classic-ml
+
+### Prompt
+Rank posts (or videos, or podcasts) for each user's home feed to maximise long-term satisfaction, not just clicks. (The classic Meta-
+style ML design round; see elective E1 for the theory.)
+
+### Clarify first
+Item and user scale? Freshness requirements? Objectives (clicks, watch time, shares, reports, long-term retention)? Cold start?
+Latency budget per request?
+
+### Key numbers
+E.g. 10⁹ candidate items → retrieval of ~10³ in ~10–20 ms → ranking of ~10³ with a heavy model in ~50 ms → re-ranking to ~50;
+feature store reads per request; training data of billions of impressions per day.
+
+### Reference design
+Candidate generation (two-tower embeddings + ANN, plus heuristic sources) → ranking (multi-task model predicting several
+engagement and negative-feedback probabilities, combined by a tuned value function) → re-ranking (diversity, freshness, policy,
+de-duplication). Features: user history sequences, item content embeddings, context. Training on logged data with position-bias
+correction; exploration traffic. Evaluation: offline AUC/NDCG per task, then online A/B tests on long-term metrics with guardrails.
+
+### Trade-offs & pitfalls
+Optimising clicks breeds clickbait; feedback loops and popularity bias; label delay; train/serve skew in features; cold start for
+new items and users.
+
+### Follow-ups
+How do you add an LLM to this system (content understanding, explanations, generative retrieval)? How would you rank voice-assistant
+skills or podcast episodes?
+
+## content-moderation | Detecting harmful content (text, images, audio and voice chat) | trust-safety, classification, llm
+
+### Prompt
+Detect and act on policy-violating content across posts, images and live voice chat at scale, with appeals and changing policies.
+
+### Clarify first
+Which harms and their severity? Latency (pre-publication blocking vs after the fact)? Volume per modality? Languages? Human review
+capacity? Regulatory requirements?
+
+### Key numbers
+Prevalence is tiny (e.g. 0.1%), so precision at a useful recall is the hard part: at 0.1% prevalence a 99%-specific classifier still
+flags ~10 false positives per true positive. Review capacity bounds how many items can be sent to humans per day.
+
+### Reference design
+Cascade: cheap filters (hash matching for known content, keyword and metadata rules) → per-modality classifiers (text model, image
+model, **streaming audio**: ASR + text classifier plus acoustic models for screaming or harassment tone) → an LLM judge for
+borderline cases with the policy in the prompt → human review queues prioritised by severity and reach → actions (remove, reduce
+distribution, warn) and appeals. Policies are versioned; LLM judges let new policies launch quickly before dedicated models are
+trained. Active learning from reviewer decisions.
+
+### Trade-offs & pitfalls
+Adversarial adaptation (misspellings, coded language); fairness across dialects; reviewer well-being; latency for live voice; cost of
+LLM judges at scale (use them only for the uncertain slice).
+
+### Follow-ups
+How do you measure prevalence without labelling everything (stratified sampling)? How do you moderate live voice with a 2 s budget?
+
+## design-review | Design review drill: critique an existing design | llm, serving, communication
+
+### Prompt
+Some 2025–26 loops hand you an existing design (a diagram or a doc) and ask you to find its problems and improve it. Practise with
+this one: "Our LLM API runs one request at a time per GPU. Each request reserves KV memory for 32K tokens. Requests wait in a FIFO
+queue. We added more GPUs, but costs doubled and latency didn't improve."
+
+### Clarify first
+Traffic shape, prompt and output lengths, latency SLOs, model size and GPU type, what "latency" was measured (TTFT or end to end).
+
+### Key numbers
+Utilisation: with one sequence per GPU, decode reads all weights per token for a single user, so the GPU is idle most of the time
+(bandwidth-bound, S01 of the inference track). Reserving 32K tokens of KV per request when the average is 2K wastes ~94% of KV memory.
+
+### Reference design
+A strong answer: (1) identify the bottleneck with numbers; (2) introduce continuous batching; (3) paged KV with on-demand allocation;
+(4) a priority/fair queue with admission control on KV blocks; (5) chunked prefill; (6) prefix caching; (7) metrics (TTFT, TPOT,
+goodput, KV utilisation); (8) a rollout and test plan (replay recorded traffic in a simulator). Say what you'd do first and why.
+
+### Trade-offs & pitfalls
+Jumping to a rewrite instead of fixing the biggest bottleneck; no measurement plan; ignoring failure modes.
+
+### Follow-ups
+What if requests are mostly 100K-token prompts? What if the model is an MoE?
