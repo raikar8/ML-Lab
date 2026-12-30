@@ -154,7 +154,8 @@ def weeks() -> dict[int, Week]:
 @lru_cache(maxsize=1)
 def exercises() -> dict[str, Exercise]:
     return {p.stem: parse_exercise(p)
-            for p in sorted(EX_DIR.glob("p*.py")) + sorted(EX_DIR.glob("f*.py")) + sorted(EX_DIR.glob("w*.py"))
+            for p in sorted(EX_DIR.glob("p*.py")) + sorted(EX_DIR.glob("r*.py")) + sorted(EX_DIR.glob("f*.py"))
+            + sorted(EX_DIR.glob("w*.py"))
             + sorted(EX_DIR.glob("e*.py")) + sorted(EX_DIR.glob("t*.py"))}
 
 
@@ -182,16 +183,26 @@ def foundations() -> dict[str, Week]:
     return out
 
 
-@lru_cache(maxsize=1)
-def python_course() -> dict[str, Week]:
-    """The Python course from zero to advanced (content/python/p<n>.md), keyed 'P<n>'. Question ids are p<n>qNN."""
+def _course(folder: str, prefix: str) -> dict[str, Week]:
     out = {}
-    for p in sorted((ROOT / "content" / "python").glob("p*.md"), key=lambda p: int(p.stem[1:])):
+    for p in sorted((ROOT / "content" / folder).glob(f"{prefix}*.md"), key=lambda p: int(p.stem[1:])):
         w = parse_week(p)
         for q in w.questions:
             q.qid = p.stem + q.qid[3:]
         out[p.stem.upper()] = w
     return out
+
+
+@lru_cache(maxsize=1)
+def python_course() -> dict[str, Week]:
+    """The Python course from zero to advanced (content/python/p<n>.md), keyed 'P<n>'. Question ids are p<n>qNN."""
+    return _course("python", "p")
+
+
+@lru_cache(maxsize=1)
+def rl_course() -> dict[str, Week]:
+    """The reinforcement-learning course (content/rl/r<n>.md), keyed 'R<n>'. Question ids are r<n>qNN."""
+    return _course("rl", "r")
 
 
 def optional_weeks() -> dict[str, Week]:
@@ -201,7 +212,7 @@ def optional_weeks() -> dict[str, Week]:
 
 def extra_weeks() -> dict[str, Week]:
     """Everything outside the 27-week schedule: the Python course, Week 0 and the electives."""
-    return {**python_course(), **foundations(), **electives()}
+    return {**python_course(), **rl_course(), **foundations(), **electives()}
 
 
 def section_label(key: int | str) -> str:

@@ -33,6 +33,7 @@ PAGES = {
     "electives": "app_pages/electives.py",
     "notes": "app_pages/notes.py",
     "build_llm": "app_pages/build_llm.py",
+    "rl_course": "app_pages/rl_course.py",
 }
 
 KIND_ICON = {"theory": ":material/menu_book:", "exercise": ":material/code:", "coding": ":material/terminal:", "quiz": ":material/quiz:",
@@ -66,7 +67,7 @@ def theory_page_for(week: int | str) -> str:
     """Scheduled weeks live on Theory, P<n> on the Python course page, F0/E<n> on Week 0 & electives."""
     if isinstance(week, int):
         return PAGES["theory"]
-    return PAGES["python_course"] if str(week).startswith("P") else PAGES["electives"]
+    return {"P": PAGES["python_course"], "R": PAGES["rl_course"]}.get(str(week)[:1], PAGES["electives"])
 
 
 def go_theory(week: int | str, day: int | None = None) -> None:

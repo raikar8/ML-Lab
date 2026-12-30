@@ -99,3 +99,16 @@ def test_build_llm_every_step_renders():
         at.switch_page("app_pages/build_llm.py")
         at.run()
         assert not at.exception, (tk, s.sid, [e.message for e in at.exception])
+
+
+def test_rl_course_every_lesson_renders():
+    from mlprep import content
+    for key, w in content.rl_course().items():
+        for s in w.days:
+            at = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
+            at.run()
+            at.session_state["theory_week"] = key
+            at.session_state["theory_day"] = s.day
+            at.switch_page("app_pages/rl_course.py")
+            at.run()
+            assert not at.exception, (key, s.day, [e.message for e in at.exception])

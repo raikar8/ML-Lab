@@ -7,7 +7,8 @@ from . import content, notes, plan
 from .ui import go_exercise, go_papers, lab_link, md, notes_panel, question_expander
 
 
-def render_section(key: int | str, w: content.Week, default_day: int | None = None, reading: bool = True) -> None:
+def render_section(key: int | str, w: content.Week, default_day: int | None = None, reading: bool = True,
+                   extra=None) -> None:
     label = content.section_label(key)
     if w.goal:
         st.markdown(f"**Goal.** {w.goal}")
@@ -45,6 +46,8 @@ def render_section(key: int | str, w: content.Week, default_day: int | None = No
         sec = w.days[options.index(section)]
         st.header(f"Day {sec.day} · {sec.title}")
         md(sec.body)
+        if extra is not None:
+            extra(key, sec.day)
         exs = content.exercises_for(key, sec.day)
         qs = [q for q in w.questions if q.day == sec.day]
         if exs:

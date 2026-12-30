@@ -12,7 +12,8 @@ weeks = content.weeks()
 
 st.title("Coding exercises")
 st.markdown(
-    "New to Python? The **Python course** exercises (sections P1–P4) start from the basics. "
+    "New to Python? The **Python course** exercises (sections P1–P4) start from the basics; R1–R4 are the "
+    "reinforcement-learning course. "
     "Each exercise is a stub in `exercises/` with a spec in its docstring and a pytest file in "
     "`tests/exercises/`. Implement it in your editor (or in the box below), then **Run tests**. "
     "Reference solutions live in `solutions/` — open them only after a real attempt, and then re-solve the "

@@ -31,6 +31,7 @@ sections = {
         page("python_course", "Python course (zero → advanced)", ":material/school:"),
         page("theory", "Theory by week", ":material/menu_book:"),
         page("build_llm", "Build an LLM (code it)", ":material/construction:"),
+        page("rl_course", "Reinforcement learning course", ":material/sports_esports:"),
         page("electives", "Week 0 & electives (OOP…)", ":material/extension:"),
         page("exercises", "Coding exercises", ":material/code:"),
         page("coding", "Coding interview", ":material/terminal:"),
