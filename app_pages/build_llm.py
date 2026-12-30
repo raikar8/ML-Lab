@@ -3,12 +3,21 @@ import streamlit as st
 from mlprep import build, content, notes
 from mlprep.ui import go_exercise, md, notes_panel
 
-track = build.tracks()["transformer"]
-steps = track.steps
-pre = st.session_state.pop("build_step", None)
+TRACKS = {"transformer": "Transformer → 2026 architectures", "ssm": "State space models → Mamba → hybrids",
+          "inference": "Inference engineering"}
+all_tracks = build.tracks()
+pre = st.session_state.pop("build_step", None)            # "S03" or "ssm:S03"
+pre_track = st.session_state.pop("build_track", None)
+if pre and ":" in pre:
+    pre_track, pre = pre.split(":", 1)
 
 st.title("Build an LLM")
-st.markdown(track.goal)
+keys = [k for k in TRACKS if k in all_tracks]
+tkey = st.segmented_control("Track", keys, default=pre_track if pre_track in keys else keys[0],
+                            format_func=TRACKS.get, key=f"build-track-{pre_track}") or keys[0]
+track = all_tracks[tkey]
+steps = track.steps
+st.markdown(f"**{track.title}.** {track.goal}")
 with st.expander("How this track works", icon=":material/lightbulb:"):
     st.markdown(
         "* **One idea per step.** Each step adds one class to the `tiny_tf` package, either by subclassing a class you "
@@ -25,10 +34,15 @@ with st.expander("How this track works", icon=":material/lightbulb:"):
         "[TinyTorch](https://mlsysbook.ai/tinytorch/) modules 10–13 (tokenization, embeddings, attention, transformers) "
         "are a good from-NumPy warm-up.")
 written = {n.lesson for n in notes.all_notes()}
+
+
+def note_id(sid: str) -> str:
+    return notes.lesson_id("BUILD", sid if tkey == "transformer" else f"{tkey}-{sid}")
+
 labels = [f"{s.sid} · {s.title}" for s in steps]
 default = next((i for i, s in enumerate(steps) if s.sid == pre), 0)
-choice = st.selectbox("Step", labels, index=default, key=f"build-step-{pre}",
-                      format_func=lambda l: l + (" ✎" if notes.lesson_id("BUILD", l[:3]) in written else ""))
+choice = st.selectbox("Step", labels, index=default, key=f"build-step-{tkey}-{pre}",
+                      format_func=lambda l: l + (" ✎" if note_id(l[:3]) in written else ""))
 s = steps[labels.index(choice)]
 
 st.header(f"{s.sid} · {s.title}")
@@ -63,4 +77,4 @@ if s.viz in __import__("mlprep.build_viz", fromlist=["VIZ"]).VIZ:
     VIZ[s.viz]()
 
 st.subheader("My notes")
-notes_panel(notes.lesson_id("BUILD", s.sid), f"Build an LLM · {s.sid} {s.title}", expanded=True)
+notes_panel(note_id(s.sid), f"Build an LLM · {TRACKS[tkey]} · {s.sid} {s.title}", expanded=True)

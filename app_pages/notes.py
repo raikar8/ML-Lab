@@ -47,7 +47,8 @@ def open_lesson(n: notes.Note) -> None:
     elif n.lesson.startswith("cp-"):
         go_coding(n.lesson[3:])
     elif n.lesson.startswith("BUILD-"):
-        st.session_state["build_step"] = n.lesson.split("-", 1)[1]
+        rest = n.lesson.split("-", 1)[1]
+        st.session_state["build_step"] = rest.replace("-", ":", 1) if "-" in rest else rest
         st.switch_page("app_pages/build_llm.py")
     else:
         sec, _, day = n.lesson.partition("-")

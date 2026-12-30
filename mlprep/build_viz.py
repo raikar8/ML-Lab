@@ -348,3 +348,262 @@ def viz_scoreboard():
 VIZ = {"attention": viz_attention, "heads": viz_heads, "rope": viz_rope, "prenorm": viz_prenorm,
        "training": viz_training, "kvcache": viz_kvcache, "kvladder": viz_kvladder, "window": viz_window,
        "moe": viz_moe, "mla": viz_mla, "looped": viz_looped, "scoreboard": viz_scoreboard}
+
+
+# ======================================================================= SSM → Mamba track
+from tiny_tf import ssm as _ssm  # noqa: E402
+from tiny_tf import inference as _inf  # noqa: E402
+
+
+def _fig(title, height=300, **kw):
+    fig = go.Figure()
+    fig.update_layout(title=title, height=height, margin=dict(l=10, r=10, t=40, b=10), **kw)
+    return fig
+
+
+def viz_scan():
+    c1, c2 = st.columns(2)
+    T = np.array([16, 64, 256, 1024, 4096, 16384])
+    fig = _fig("Steps to process a sequence", xaxis_type="log", yaxis_type="log", xaxis_title="sequence length T")
+    fig.add_scatter(x=T, y=T, name="sequential loop: T steps")
+    fig.add_scatter(x=T, y=np.ceil(np.log2(T)), name="parallel scan: ⌈log₂T⌉ rounds")
+    c1.plotly_chart(fig, width="stretch")
+    fig = _fig("What a 1-state recurrence remembers: weight on the input k steps back", xaxis_title="k")
+    for a in (0.5, 0.9, 0.99):
+        fig.add_scatter(x=list(range(60)), y=[a ** k for k in range(60)], name=f"a = {a}")
+    c2.plotly_chart(fig, width="stretch")
+    st.caption("Linear recurrences combine associatively, so T steps become log₂T parallel rounds. The decay a sets "
+               "the memory length (about 1/(1−a) steps), the same exponential window as a one-pole IIR filter.")
+
+
+def viz_discretize():
+    dts = np.logspace(-3, 0, 60)
+    fig = _fig("ZOH: Ā = exp(Δ·a) for a = −1 (stable pole)", xaxis_type="log", xaxis_title="step size Δ")
+    fig.add_scatter(x=dts, y=np.exp(-dts), name="Ā (memory per step)")
+    fig.add_scatter(x=dts, y=1 - np.exp(-dts), name="B̄ (weight of the new input)")
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Small Δ: Ā ≈ 1, the state barely changes (long memory). Large Δ: Ā → 0, the state is replaced by the "
+               "current input. Mamba (S04) makes Δ depend on each token.")
+
+
+def viz_s4d():
+    torch.manual_seed(0)
+    layer = _ssm.S4DLayer(4, 16)
+    with torch.no_grad():
+        K = layer.kernel(200).numpy()
+    c1, c2 = st.columns(2)
+    fig = _fig("Impulse responses K_k = C·Ā^k·B̄ (4 channels)", xaxis_title="lag k")
+    for c in range(4):
+        fig.add_scatter(y=K[c], name=f"channel {c}")
+    c1.plotly_chart(fig, width="stretch")
+    rows = []
+    for T in (64, 256, 1024):
+        u = torch.randn(1, T, 4)
+        with torch.no_grad():
+            t0 = time.perf_counter(); layer.forward_recurrent(u); tr = time.perf_counter() - t0
+            t0 = time.perf_counter(); y = layer.forward_conv(u); tc = time.perf_counter() - t0
+            err = (layer.forward_recurrent(u) - y).abs().max().item()
+        rows.append({"T": T, "recurrent (ms)": tr * 1e3, "FFT conv (ms)": tc * 1e3, "max |difference|": err})
+    c2.dataframe(pd.DataFrame(rows), hide_index=True)
+    c2.caption("Same parameters, same outputs: convolution mode for parallel training, recurrent mode for streaming.")
+
+
+def viz_selective():
+    T = 80
+    x = torch.zeros(1, T, 1)
+    x[0, 10, 0], x[0, 40, 0] = 1.0, 1.0
+    A = -torch.ones(1, 1)
+    Bm, Cm, D = torch.ones(1, T, 1), torch.ones(1, T, 1), torch.zeros(1)
+    fig = _fig("Selective Δ_t: the same SSM ignores or keeps a pulse", xaxis_title="t")
+    for name, d in [("S4-like: constant Δ = 0.1", torch.full((1, T, 1), 0.1)),
+                    ("selective: Δ large at t=10 and tiny elsewhere", torch.where(torch.arange(T)[None, :, None] == 10,
+                                                                                    torch.tensor(3.0), torch.tensor(0.002)))]:
+        fig.add_scatter(y=_ssm.selective_scan(x, d, A, Bm, Cm, D)[0, :, 0].numpy(), name=name)
+    st.plotly_chart(fig, width="stretch")
+    rows = []
+    for T in (64, 256, 1024, 4096):
+        attn = ModelConfig(n_layers=4)
+        rows.append({"context": T, "KV cache (attention, d=64, 4 layers)": human_bytes(kv_cache_bytes(attn, T, 4)),
+                     "Mamba state (same size)": human_bytes(4 * (2 * 64 * 8 + 2 * 64 * 3) * 4)})
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    st.caption("With a large Δ at t=10 the state takes the pulse and holds it (tiny Δ afterwards means 'keep'); the "
+               "pulse at t=40 is ignored because Δ is tiny there. A time-invariant SSM can't make that choice. Memory: "
+               "the recurrent state doesn't grow with context.")
+
+
+def viz_ssd():
+    torch.manual_seed(0)
+    T = 24
+    a = torch.rand(1, T) * 0.3 + 0.7
+    cum = torch.cumsum(torch.log(a), 1)
+    L = torch.exp(cum[:, :, None] - cum[:, None, :]) * torch.tril(torch.ones(T, T))
+    c1, c2 = st.columns(2)
+    c1.plotly_chart(_heat(L[0].numpy(), "Mamba-2's decay mask L (an 'attention mask' with decay)"), width="stretch")
+    pos = torch.arange(T)
+    c2.plotly_chart(_heat(attention_mask(pos, pos).float().numpy(), "Softmax attention's causal mask"), width="stretch")
+    x, B, C = torch.randn(1, T, 3), torch.randn(1, T, 4), torch.randn(1, T, 4)
+    err = (_ssm.ssd_recurrent(x, a, B, C) - _ssm.ssd_quadratic(x, a, B, C)).abs().max().item()
+    st.caption(f"Recurrent form vs quadratic 'attention' form: max difference {err:.1e}. Same layer, two algorithms.")
+
+
+def viz_delta():
+    torch.manual_seed(0)
+    dk, n_pairs = 16, 40
+    keys = torch.nn.functional.normalize(torch.randn(n_pairs, dk), dim=-1)
+    vals = torch.randn(n_pairs, 1)
+    # write each pair twice with a new value the second time; then query all keys
+    order = list(range(n_pairs)) + list(range(n_pairs))
+    new_vals = torch.randn(n_pairs, 1)
+    V = torch.cat([vals, new_vals])[None]
+    K = keys[order][None]
+    Q = torch.cat([K, keys[None]], 1)
+    Vq = torch.cat([V, torch.zeros(1, n_pairs, 1)], 1)
+    lin = _ssm.linear_attention_recurrent(Q, torch.cat([K, torch.zeros(1, n_pairs, dk)], 1), Vq)[0, -n_pairs:, 0]
+    dn = _ssm.gated_delta_rule(Q, torch.cat([K, torch.zeros(1, n_pairs, dk)], 1), Vq,
+                               torch.cat([torch.ones(1, 2 * n_pairs), torch.zeros(1, n_pairs)], 1))[0, -n_pairs:, 0]
+    target = new_vals[:, 0]
+    fig = _fig("Recall after overwriting 40 key→value pairs (target = the newest values)", xaxis_title="key")
+    fig.add_scatter(y=target.numpy(), name="newest value", mode="markers")
+    fig.add_scatter(y=lin.numpy(), name="linear attention (adds)", mode="markers")
+    fig.add_scatter(y=dn.numpy(), name="delta rule (replaces)", mode="markers")
+    st.plotly_chart(fig, width="stretch")
+    e_lin = float((lin - target).pow(2).mean()); e_dn = float((dn - target).pow(2).mean())
+    st.caption(f"Mean squared recall error: linear attention {e_lin:.2f}, delta rule {e_dn:.2f}. The delta rule writes "
+               "only the error between the new value and what the memory already returns: the LMS update.")
+
+
+def viz_hybrid():
+    ctx = np.array([1024, 8192, 32768, 131072])
+    fig = _fig("Cache per sequence, 32 layers, GQA-8 attention layers (bf16)", xaxis_type="log",
+               xaxis_title="context", yaxis_title="GiB")
+    base = REF.with_(attention="gqa", n_kv_heads=8)
+    per_layer = kv_bytes_per_token(base) / base.n_layers
+    for name, n_attn in [("all attention (32)", 32), ("hybrid 3:1 (8 attention)", 8), ("1 in 8 attention (4)", 4)]:
+        fig.add_scatter(x=ctx, y=[per_layer * n_attn * t / 2**30 for t in ctx], name=name)
+    fig.add_scatter(x=ctx, y=[32 * 2 * 4096 * 16 * 2 / 2**30] * len(ctx), name="all recurrent (state only)")
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Hybrids keep a few attention layers for exact recall; the cache then grows at that fraction of the "
+               "all-attention rate. The recurrent layers' state is constant.")
+
+
+# ======================================================================= inference track
+def viz_roofline():
+    hw = _inf.H100_SXM
+    n = st.select_slider("Decode batch size (sequences)", [1, 2, 4, 8, 16, 32, 64, 128, 256, 512], 8, key="v-roof-n")
+    I = np.logspace(-1, 4, 200)
+    fig = _fig(f"Roofline: {hw.name}", xaxis_type="log", yaxis_type="log",
+               xaxis_title="arithmetic intensity (FLOP / byte)", yaxis_title="attainable TFLOP/s", height=360)
+    fig.add_scatter(x=I, y=np.minimum(hw.peak_flops, I * hw.bandwidth) / 1e12, name="roof", line=dict(color="gray"))
+    for name, tokens in [("prefill, 2048-token prompt", 2048), (f"decode, batch {n}", n)]:
+        i = _inf.matmul_intensity(tokens, 4096, 4096)
+        fig.add_scatter(x=[i], y=[_inf.attainable(i, hw) / 1e12], name=name, mode="markers", marker=dict(size=14))
+    fig.add_vline(x=hw.ridge, line_dash="dot", annotation_text=f"ridge ≈ {hw.ridge:.0f}")
+    st.plotly_chart(fig, width="stretch")
+    st.caption("For a 4096×4096 weight in bf16. Decode sits far left of the ridge: bandwidth-bound, so the GPU waits "
+               "on memory. Larger batches move it right, which is why continuous batching raises throughput.")
+
+
+def viz_paged():
+    rng = np.random.default_rng(0)
+    lengths = rng.integers(20, 400, size=24)
+    max_len, block = 512, 16
+    contiguous_used = lengths.sum() / (len(lengths) * max_len)
+    paged_used = lengths.sum() / (np.ceil(lengths / block).sum() * block)
+    fig = _fig("Share of reserved KV memory holding real tokens (24 requests)")
+    fig.add_bar(x=["contiguous, reserve max length 512", "paged, 16-token blocks"],
+                y=[100 * contiguous_used, 100 * paged_used], text=[f"{100 * contiguous_used:.0f}%", f"{100 * paged_used:.0f}%"],
+                textposition="outside")
+    fig.update_yaxes(range=[0, 110], title="% useful")
+    st.plotly_chart(fig, width="stretch")
+    model = DecoderLM(ModelConfig(attention="gqa", n_kv_heads=2)).eval()
+    pool = _inf.BlockAllocator(256, 4, 2, model.cfg.head_dim)
+    sys_prompt = torch.randint(0, 256, (1, 32))
+    base = [_inf.PagedKVCache(pool) for _ in model.blocks]
+    with torch.no_grad():
+        model(sys_prompt, base)
+    rows = [{"after": "system prompt (32 tokens)", "blocks in use": pool.used()}]
+    users = [[c.fork() for c in base] for _ in range(8)]
+    rows.append({"after": "8 users fork it (shared)", "blocks in use": pool.used()})
+    with torch.no_grad():
+        for u in users:
+            model(torch.randint(0, 256, (1, 8)), u)
+    rows.append({"after": "each user adds 8 tokens", "blocks in use": pool.used()})
+    rows.append({"after": "without sharing (8 × 40 tokens)", "blocks in use": int(8 * np.ceil(40 / 4) * len(model.blocks))})
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+
+
+def viz_batching():
+    reqs = [_inf.Request(i, i // 2, 64, 8 + (i * 37) % 120) for i in range(40)]
+    rows = []
+    for name, cont in [("static", False), ("continuous", True)]:
+        for mb in (4, 8, 16):
+            r = _inf.simulate_batching(reqs, mb, continuous=cont)
+            rows.append({"batching": name, "max batch": mb, "throughput (tok/step)": r["throughput"],
+                         "mean latency (steps)": r["mean_latency"], "mean TTFT (steps)": r["mean_ttft"]})
+    df = pd.DataFrame(rows)
+    fig = _fig("Throughput vs max batch", xaxis_title="max batch", yaxis_title="tokens per step")
+    for name in ("static", "continuous"):
+        d = df[df.batching == name]
+        fig.add_scatter(x=d["max batch"], y=d["throughput (tok/step)"], name=name, mode="lines+markers")
+    st.plotly_chart(fig, width="stretch")
+    st.dataframe(df.round(1), hide_index=True)
+
+
+def viz_kvquant():
+    torch.manual_seed(0)
+    k, v, q = torch.randn(1, 4, 256, 64), torch.randn(1, 4, 256, 64), torch.randn(1, 4, 1, 64)
+    ref = sdpa(q, k, v)
+    rows = []
+    for bits in (8, 6, 4, 3):
+        qk, sk = _inf.quantize_kv(k, bits); qv, sv = _inf.quantize_kv(v, bits)
+        out = sdpa(q, _inf.dequantize_kv(qk, sk), _inf.dequantize_kv(qv, sv))
+        rows.append({"bits": bits, "bytes / value": bits / 8 + 4 / 64, "attention output error": float((out - ref).abs().max())})
+    df = pd.DataFrame(rows)
+    fig = _fig("KV bits vs attention-output error (per-token symmetric)", xaxis_title="bits", yaxis_title="max |error|")
+    fig.add_bar(x=df.bits.astype(str), y=df["attention output error"])
+    st.plotly_chart(fig, width="stretch")
+    st.dataframe(df, hide_index=True)
+    st.caption("Bytes per value include one fp32 scale per 64 values. Keys have outlier channels in real models, which "
+               "is why KIVI quantises keys per channel and values per token.")
+
+
+def viz_speculative():
+    alphas = np.linspace(0.3, 0.95, 14)
+    fig = _fig("Expected tokens per target forward pass", xaxis_title="acceptance rate α")
+    for g in (1, 2, 4, 8):
+        fig.add_scatter(x=alphas, y=[_inf.expected_tokens_per_round(a, g) for a in alphas], name=f"γ = {g} drafts")
+    st.plotly_chart(fig, width="stretch")
+    g = torch.Generator().manual_seed(0)
+    p_t = torch.softmax(torch.tensor([2.0, 1.0, 0.2, -1.0, 0.5]), 0)
+    q_d = torch.softmax(torch.tensor([1.0, 2.0, 0.0, 0.0, 0.0]), 0)
+    counts = torch.zeros(5)
+    for _ in range(5000):
+        x = torch.multinomial(q_d, 1, generator=g)
+        counts[_inf.speculative_step(p_t[None], q_d[None], x, p_t, g)[0]] += 1
+    fig = _fig("Token frequencies after rejection sampling (5,000 rounds)")
+    fig.add_bar(y=q_d.numpy(), name="draft q"); fig.add_bar(y=p_t.numpy(), name="target p")
+    fig.add_bar(y=(counts / counts.sum()).numpy(), name="accepted output")
+    st.plotly_chart(fig, width="stretch")
+    st.caption("The output matches the target, not the draft: the speed-up is lossless. Its size depends on how often "
+               "the draft agrees with the target.")
+
+
+def viz_flash():
+    ctx = np.array([1024, 2048, 4096, 8192, 16384, 32768])
+    fig = _fig("Estimated HBM traffic for one attention head (d = 128, bf16)", xaxis_type="log", yaxis_type="log",
+               xaxis_title="context", yaxis_title="bytes")
+    fig.add_scatter(x=ctx, y=[_inf.attention_hbm_bytes(int(t), 128, 64)["naive"] for t in ctx], name="naive")
+    for blk in (64, 128, 256):
+        fig.add_scatter(x=ctx, y=[_inf.attention_hbm_bytes(int(t), 128, blk)["tiled"] for t in ctx], name=f"tiled, block {blk}")
+    st.plotly_chart(fig, width="stretch")
+    torch.manual_seed(0)
+    q, k, v = (torch.randn(1, 2, 64, 16) for _ in range(3))
+    p = torch.arange(64)
+    err = (_inf.flash_attention(q, k, v, 16) - sdpa(q, k, v, attention_mask(p, p))).abs().max().item()
+    st.caption(f"Tiled online softmax vs standard attention: max difference {err:.1e}. Exact, never storing the "
+               "T×T matrix; bigger tiles (more on-chip SRAM) mean fewer passes over K and V.")
+
+
+VIZ.update({"scan": viz_scan, "discretize": viz_discretize, "s4d": viz_s4d, "selective": viz_selective, "ssd": viz_ssd,
+            "delta": viz_delta, "hybrid": viz_hybrid, "roofline": viz_roofline, "paged": viz_paged,
+            "batching": viz_batching, "kvquant": viz_kvquant, "speculative": viz_speculative, "flash": viz_flash})
