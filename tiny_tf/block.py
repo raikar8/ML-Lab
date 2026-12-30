@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from torch import nn
 
-from . import attention, ffn, norm, pos  # noqa: F401  (importing registers the implementations)
+from . import attention, ffn, norm, pos, ssm  # noqa: F401  (importing registers the implementations)
 from .registry import ATTENTION, FFN, NORM
 
 

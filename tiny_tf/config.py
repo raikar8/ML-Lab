@@ -30,6 +30,11 @@ class ModelConfig:
     top_k: int = 2
     n_shared_experts: int = 0      # DeepSeekMoE shared experts
     router: str = "softmax_aux"    # "softmax_aux" (Switch/GShard-style aux loss) | "aux_free" (DeepSeek-V3 bias)
+    # --- state-space / hybrid --------------------------------------------------------------------
+    d_state: int = 8               # Mamba state size N per channel
+    d_conv: int = 4                # Mamba causal depthwise convolution width
+    ssm_expand: int = 2            # Mamba inner width = ssm_expand · d_model
+    layer_pattern: str | None = None   # hybrids: e.g. "MMMA" = 3 Mamba layers then 1 attention layer (repeated)
     # --- model-level ------------------------------------------------------------------------------
     tie_embeddings: bool = True
     # --- looped / recurrent-depth model (LoopedLM) ----------------------------------------------

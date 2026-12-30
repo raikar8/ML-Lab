@@ -180,3 +180,107 @@ def test_overfit_one_batch_and_sampling():
     assert torch.equal(sample(logits, 1.0, top_k=1), logits.argmax(-1, keepdim=True))
     moe = DecoderLM(ModelConfig(ffn="moe", n_experts=8, top_k=2))
     assert active_param_count(moe) < param_count(moe)
+
+
+# ---------------------------------------------------------------- state space models
+from tiny_tf import ssm  # noqa: E402
+from tiny_tf import inference as inf  # noqa: E402
+
+
+def test_scans_and_s4d_dual_modes():
+    a, b = torch.rand(2, 17, 3), torch.randn(2, 17, 3)
+    assert torch.allclose(ssm.linear_recurrence(a, b), ssm.parallel_scan(a, b), atol=1e-5)
+    layer = ssm.S4DLayer(4, 8)
+    u = torch.randn(2, 25, 4)
+    assert torch.allclose(layer.forward_recurrent(u), layer.forward_conv(u), atol=1e-4)
+    A_bar, B_bar = ssm.discretize_zoh(torch.tensor([-1.0]), torch.tensor([1.0]), torch.tensor([1e-4]))
+    assert math.isclose(A_bar.item(), math.exp(-1e-4), rel_tol=1e-6) and math.isclose(B_bar.item(), 1e-4, rel_tol=1e-3)
+
+
+def test_selective_scan_parallel_and_mamba_streaming():
+    Bt, T, d, N = 2, 11, 3, 4
+    x, delta = torch.randn(Bt, T, d), torch.rand(Bt, T, d)
+    A, Bm, Cm, D = -torch.rand(d, N), torch.randn(Bt, T, N), torch.randn(Bt, T, N), torch.randn(d)
+    assert torch.allclose(ssm.selective_scan(x, delta, A, Bm, Cm, D), ssm.selective_scan_parallel(x, delta, A, Bm, Cm, D),
+                          atol=1e-5)
+    for pattern in ("M", "MMMA"):
+        model = DecoderLM(ModelConfig(n_layers=4, layer_pattern=pattern)).eval()
+        assert full_vs_cached(model, torch.randint(0, 256, (2, 13)), splits=(4, 5, 9)) < 1e-4
+    model = DecoderLM(ModelConfig(n_layers=2, layer_pattern="M")).eval()
+    cache = model.new_cache()
+    model(torch.randint(0, 256, (1, 50)), cache)
+    size = cache[0].nbytes()
+    model(torch.randint(0, 256, (1, 200)), cache)
+    assert cache[0].nbytes() == size                           # constant-size state, unlike a KV cache
+
+
+def test_ssd_duality_and_linear_attention_forms():
+    x, a = torch.randn(2, 12, 3), torch.rand(2, 12) * 0.5 + 0.5
+    B, C = torch.randn(2, 12, 4), torch.randn(2, 12, 4)
+    assert torch.allclose(ssm.ssd_recurrent(x, a, B, C), ssm.ssd_quadratic(x, a, B, C), atol=1e-4)
+    q, k, v = torch.randn(2, 9, 4), torch.randn(2, 9, 4), torch.randn(2, 9, 5)
+    assert torch.allclose(ssm.linear_attention_recurrent(q, k, v), ssm.linear_attention_parallel(q, k, v), atol=1e-4)
+
+
+def test_delta_rule_family_reductions():
+    q, v = torch.randn(2, 10, 4), torch.randn(2, 10, 3)
+    k = F.normalize(torch.randn(2, 10, 4), dim=-1)
+    beta, alpha = torch.rand(2, 10), torch.rand(2, 10)
+    dn = ssm.gated_delta_rule(q, k, v, beta)
+    assert torch.allclose(ssm.gated_delta_rule(q, k, v, beta, alpha=torch.ones(2, 10)), dn, atol=1e-6)
+    gdn = ssm.gated_delta_rule(q, k, v, beta, alpha=alpha)
+    assert torch.allclose(ssm.gated_delta_rule(q, k, v, beta, channel_alpha=alpha[..., None].expand(2, 10, 4)), gdn,
+                          atol=1e-6)
+    assert torch.allclose(ssm.gated_delta_rule(q, k, v, torch.zeros(2, 10)), torch.zeros(2, 10, 3))
+    # with β=1 and a single key repeated, the memory returns exactly the last value written (replacement)
+    k1 = F.normalize(torch.ones(1, 3, 4), dim=-1)
+    out = ssm.gated_delta_rule(k1, k1, torch.tensor([[[1.0], [5.0], [2.0]]]), torch.ones(1, 3))
+    assert torch.allclose(out[0, :, 0], torch.tensor([1.0, 5.0, 2.0]), atol=1e-5)
+
+
+# ---------------------------------------------------------------- inference engine
+def test_paged_cache_and_prefix_sharing():
+    model = DecoderLM(ModelConfig(attention="gqa", n_kv_heads=2)).eval()
+    pool = inf.BlockAllocator(64, 4, 2, model.cfg.head_dim)
+    cache = [inf.PagedKVCache(pool) for _ in model.blocks]
+    idx = torch.randint(0, 256, (1, 11))
+    inc = torch.cat([model(idx[:, :5], cache)] + [model(idx[:, i:i + 1], cache) for i in range(5, 11)], 1)
+    assert torch.allclose(inc, model(idx), atol=1e-5) and pool.used() == 2 * 3
+    forks = [c.fork() for c in cache]
+    assert pool.used() == 6                                      # sharing allocates nothing
+    a, b = model(idx[:, -1:], cache), model(idx[:, -1:], forks)
+    assert torch.allclose(a, b) and pool.used() == 8             # copy-on-write of the shared partial block
+    for c in cache + forks:
+        c.free()
+    assert pool.used() == 0
+
+
+def test_continuous_batching_beats_static():
+    reqs = [inf.Request(i, i // 2, 64, 8 + (i * 37) % 120) for i in range(40)]
+    static = inf.simulate_batching(reqs, 8, continuous=False)
+    cont = inf.simulate_batching(reqs, 8, continuous=True)
+    assert static["finished"] == cont["finished"] == 40
+    assert cont["throughput"] > static["throughput"] and cont["mean_latency"] < static["mean_latency"]
+
+
+def test_kv_quantisation_and_flash_attention():
+    x = torch.randn(4, 8, 64)
+    qx, s = inf.quantize_kv(x)
+    assert qx.dtype == torch.int8 and (inf.dequantize_kv(qx, s) - x).abs().max() <= s.max() / 2 + 1e-6
+    q, k, v = (torch.randn(1, 2, 37, 8) for _ in range(3))
+    p = torch.arange(37)
+    assert torch.allclose(inf.flash_attention(q, k, v, block=8), sdpa(q, k, v, attention_mask(p, p)), atol=1e-5)
+    hb = inf.attention_hbm_bytes(8192, 128, 256)
+    assert hb["tiled"] < hb["naive"] / 3            # bigger tiles (more SRAM) → less HBM traffic
+
+
+def test_speculative_sampling_preserves_target_distribution():
+    g = torch.Generator().manual_seed(0)
+    p_t, q_d = torch.softmax(torch.randn(6, generator=g), 0), torch.softmax(torch.randn(6, generator=g), 0)
+    counts = torch.zeros(6)
+    for _ in range(20000):
+        x = torch.multinomial(q_d, 1, generator=g)
+        counts[inf.speculative_step(p_t[None], q_d[None], x, p_t, g)[0]] += 1
+    assert (counts / counts.sum() - p_t).abs().max() < 0.015
+    assert math.isclose(inf.expected_tokens_per_round(0.8, 4), (1 - 0.8 ** 5) / 0.2)
+    assert inf.matmul_intensity(1, 4096, 4096) < inf.H100_SXM.ridge < inf.matmul_intensity(2048, 4096, 4096)

@@ -36,6 +36,11 @@ class DecoderLM(nn.Module):
         self.apply(self._init)
 
     def make_blocks(self) -> list[Block]:
+        if self.cfg.layer_pattern:                       # hybrid: 'M' = Mamba mixer, 'A' = cfg.attention
+            pat = self.cfg.layer_pattern
+            kinds = [pat[i % len(pat)] for i in range(self.cfg.n_layers)]
+            return [Block.from_config(self.cfg.with_(attention="mamba") if k == "M" else self.cfg, self.pos)
+                    for k in kinds]
         return [Block.from_config(self.cfg, self.pos) for _ in range(self.cfg.n_layers)]
 
     @staticmethod
