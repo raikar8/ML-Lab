@@ -59,6 +59,8 @@ def track_of(lesson: str) -> str:
         return "Exercises"
     if lesson.startswith("cp-"):
         return "Coding interview"
+    if lesson.startswith("BUILD"):
+        return "Build an LLM"
     return {"P": "Python course", "W": "27-week plan", "F": "Week 0", "E": "Electives"}.get(lesson[:1], "Other")
 
 

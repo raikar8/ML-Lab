@@ -155,7 +155,7 @@ def weeks() -> dict[int, Week]:
 def exercises() -> dict[str, Exercise]:
     return {p.stem: parse_exercise(p)
             for p in sorted(EX_DIR.glob("p*.py")) + sorted(EX_DIR.glob("f*.py")) + sorted(EX_DIR.glob("w*.py"))
-            + sorted(EX_DIR.glob("e*.py"))}
+            + sorted(EX_DIR.glob("e*.py")) + sorted(EX_DIR.glob("t*.py"))}
 
 
 @lru_cache(maxsize=1)
@@ -213,6 +213,8 @@ def exercise_section(e: "Exercise") -> str:
     """Section key of an exercise: 'W05' for weekly files, else the prefix of the file name ('P1', 'F0', 'E2')."""
     if e.key.startswith("w"):
         return f"W{e.week:02d}"
+    if e.key.startswith("t"):
+        return "BUILD"
     return e.key.split("_", 1)[0].upper()
 
 

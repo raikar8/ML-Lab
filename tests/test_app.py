@@ -87,3 +87,14 @@ def test_notes_panel_saves_from_a_lesson(tmp_path, monkeypatch):
     at.run()
     assert not at.exception
     assert notes.load("W03-D1").understood == "Bias is error from wrong assumptions."
+
+
+def test_build_llm_every_step_renders():
+    from mlprep import build
+    for s in build.tracks()["transformer"].steps:
+        at = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=180)
+        at.run()
+        at.session_state["build_step"] = s.sid
+        at.switch_page("app_pages/build_llm.py")
+        at.run()
+        assert not at.exception, (s.sid, [e.message for e in at.exception])

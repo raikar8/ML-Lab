@@ -26,6 +26,8 @@ with st.sidebar:
     sections = sorted({content.exercise_section(e) for e in exs.values()},
                       key=lambda s: ("PFWE".index(s[0]) if s[0] in "PFWE" else 9, s))
     def sec_name(s):
+        if s == "BUILD":
+            return "Build an LLM (transformer from scratch)"
         if s.startswith("W"):
             return f"{s} · {weeks[int(s[1:])].title[:30]}"
         return f"{s} · {extra[s].title.replace('Elective — ', '')[:30]}" if s in extra else s

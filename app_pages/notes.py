@@ -46,6 +46,9 @@ def open_lesson(n: notes.Note) -> None:
         go_exercise(n.lesson[3:])
     elif n.lesson.startswith("cp-"):
         go_coding(n.lesson[3:])
+    elif n.lesson.startswith("BUILD-"):
+        st.session_state["build_step"] = n.lesson.split("-", 1)[1]
+        st.switch_page("app_pages/build_llm.py")
     else:
         sec, _, day = n.lesson.partition("-")
         key = int(sec[1:]) if sec.startswith("W") else sec

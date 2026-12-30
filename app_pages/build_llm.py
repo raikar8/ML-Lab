@@ -1,0 +1,66 @@
+import streamlit as st
+
+from mlprep import build, content, notes
+from mlprep.ui import go_exercise, md, notes_panel
+
+track = build.tracks()["transformer"]
+steps = track.steps
+pre = st.session_state.pop("build_step", None)
+
+st.title("Build an LLM")
+st.markdown(track.goal)
+with st.expander("How this track works", icon=":material/lightbulb:"):
+    st.markdown(
+        "* **One idea per step.** Each step adds one class to the `tiny_tf` package, either by subclassing a class you "
+        "already have (MHA → GQA → sliding window) or by composing parts (a `Block` takes any attention, FFN and "
+        "norm). `ModelConfig` plus registries build any variant by name.\n"
+        "* **Paper → code.** Each step cites the paper it comes from, writes the key equation, and maps every symbol "
+        "to a line of the reference code shown beside it.\n"
+        "* **Proof by reduction.** The new class must reproduce the previous one when its new knob is switched off "
+        "(GQA with as many KV heads as heads *is* MHA; one expert *is* a dense FFN; one loop *is* a plain stack). "
+        "The exercises' tests check exactly that.\n"
+        "* **See what it buys.** Each step has a live chart of what changes: memory, compute, gradients, "
+        "attention patterns.\n"
+        "* **Before you start:** the Python course module P3 (OOP) and week 5 (tensors, autograd). Harvard's "
+        "[TinyTorch](https://mlsysbook.ai/tinytorch/) modules 10–13 (tokenization, embeddings, attention, transformers) "
+        "are a good from-NumPy warm-up.")
+written = {n.lesson for n in notes.all_notes()}
+labels = [f"{s.sid} · {s.title}" for s in steps]
+default = next((i for i, s in enumerate(steps) if s.sid == pre), 0)
+choice = st.selectbox("Step", labels, index=default, key=f"build-step-{pre}",
+                      format_func=lambda l: l + (" ✎" if notes.lesson_id("BUILD", l[:3]) in written else ""))
+s = steps[labels.index(choice)]
+
+st.header(f"{s.sid} · {s.title}")
+meta = []
+if s.tier:
+    meta.append(f"Interview tier: **{s.tier}**")
+if s.paper:
+    meta.append(f"Paper: [{s.paper}]({s.paper_url})" if s.paper_url else f"Paper: {s.paper}")
+st.markdown(" · ".join(meta))
+
+left, right = st.columns([0.55, 0.45], gap="large")
+with left:
+    md(s.body)
+with right:
+    if s.code:
+        st.subheader("The reference code")
+        st.caption("This is the actual `tiny_tf` source the tests run against. Read it next to the equation, then "
+                   "write your own version in the exercise.")
+        for dotted in s.code:
+            with st.expander(f"`{dotted}`", expanded=dotted == s.code[0]):
+                st.code(build.source_of(dotted), language="python")
+    ex = content.exercises().get(s.exercise) if s.exercise else None
+    if ex:
+        st.subheader("Code it yourself")
+        st.markdown(f"**{ex.title}** · {ex.level} · ~{ex.minutes} min")
+        if st.button("Open exercise", key=f"build-ex-{s.sid}", type="primary", icon=":material/code:"):
+            go_exercise(ex.key)
+
+if s.viz in __import__("mlprep.build_viz", fromlist=["VIZ"]).VIZ:
+    from mlprep.build_viz import VIZ
+    st.subheader("See what it changes")
+    VIZ[s.viz]()
+
+st.subheader("My notes")
+notes_panel(notes.lesson_id("BUILD", s.sid), f"Build an LLM · {s.sid} {s.title}", expanded=True)

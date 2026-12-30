@@ -32,6 +32,7 @@ PAGES = {
     "python_course": "app_pages/python_course.py",
     "electives": "app_pages/electives.py",
     "notes": "app_pages/notes.py",
+    "build_llm": "app_pages/build_llm.py",
 }
 
 KIND_ICON = {"theory": ":material/menu_book:", "exercise": ":material/code:", "coding": ":material/terminal:", "quiz": ":material/quiz:",
