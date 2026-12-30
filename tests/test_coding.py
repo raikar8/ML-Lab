@@ -9,6 +9,7 @@ from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parent.parent
 os.environ.setdefault("MLPREP_PROGRESS", str(Path(tempfile.mkdtemp()) / "progress.json"))
+os.environ.setdefault("MLPREP_NOTES", str(Path(tempfile.mkdtemp()) / "my_notes"))
 
 from mlprep import coding, content, plan  # noqa: E402
 
@@ -74,7 +75,8 @@ def test_page_renders_all_tabs():
     assert any("Coding interview" in t.value for t in at.title)
 
 
-def test_practice_solve_with_timer_hint_and_reset(tmp_path):
+def test_practice_solve_with_timer_hint_and_reset(tmp_path, monkeypatch):
+    monkeypatch.setenv("MLPREP_PLAIN_EDITOR", "1")   # AppTest can't type into the Ace component
     key = "c01_two_sum"
     p = coding.problems()[key]
     backup = tmp_path / "stub.py"
@@ -88,7 +90,7 @@ def test_practice_solve_with_timer_hint_and_reset(tmp_path):
         assert at.session_state["coding_timer"]["key"] == key
         at.button(key=f"cp-hint-{key}-0").click().run()
         assert at.session_state["coding_timer"]["hints"] == 1
-        at.text_area(key=f"cp-code-{key}").input(p.solution_path.read_text())
+        at.text_area(key=f"cp-code-{key}-0").input(p.solution_path.read_text())
         at.button(key=f"cp-run-{key}").click().run()
         assert not at.exception, [e.message for e in at.exception]
         e = at.session_state["progress"]["coding"][key]
